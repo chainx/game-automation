@@ -182,7 +182,9 @@ def decode_board(raw):
         status, card, hand, owner, element = b[0], b[2], b[3], b[4], b[5]
         # Status 6 is also occupied. Captured cards can remain in this state
         # after the animation, including while the next player selects a card.
-        occupied = True if status in (2, 6) else False if status in (0, 1) else None
+        # 0x82 persisted on an occupied centre square during Caraway's game.
+        # Keep other unverified statuses unknown until observed.
+        occupied = True if status in (2, 6, 0x82) else False if status in (0, 1) else None
         mod = int.from_bytes(b[6:7], "little", signed=True)
         cells.append({
             "row": index//3, "column": index%3, "offset": offset,
@@ -315,6 +317,24 @@ def read_stock(pid):
         return stock
 
 
+def visible_opponent_cards(state, slots):
+    """Exclude played and player-held slots, including redistributed hands."""
+    if not state["rules"]["open"] or slots is None or len(slots) != 10:
+        return None
+    used = set()
+    cards = [c for row in state["board"] for c in row if c["occupied"]]
+    cards += [dict(hand_slot=c["slot"], card_id=c["card_id"])
+              for c in state["player_hand"] if not c["played"]]
+    for card in cards:
+        slot = card["hand_slot"]
+        if slot not in range(10) or slot in used or slots[slot] != card["card_id"]:
+            return None
+        used.add(slot)
+    if any(c >= len(CARD_NAMES) for c in slots):
+        return None
+    return [c for i, c in enumerate(slots) if i not in used]
+
+
 def read_game_state(pid=None):
     """Read a settled match. Hand records can persist outside gameplay."""
     mem = WindowsMemory()
@@ -333,11 +353,14 @@ def read_game_state(pid=None):
             match = int.from_bytes(read(module + POINTER_RVA, width), "little")
             if not save or not match:
                 raise RuntimeError("Game pointers unavailable")
-            hand = read(match + PLAYER_OFFSET, 4 * HAND_STRIDE + 1)
+            rules = read(save + RULES_OFFSET, 2)
+            first = 0 if rules[0] & 1 else 5
+            hand = read(match + PLAYER_OFFSET + (first - 5) * HAND_STRIDE,
+                        (9 - first) * HAND_STRIDE + 1)
             script = int.from_bytes(read(module + CARDGAME_RVA, width), "little")
             args = read(script + CARDGAME_OFFSET, 10) if script else None
             return (save, match, read(save + INVENTORY_OFFSET, 110),
-                    read(save + RULES_OFFSET, 2), hand[::HAND_STRIDE],
+                    rules, hand[::HAND_STRIDE],
                     read(match + BOARD_OFFSET, BOARD_SIZE), args)
 
         for _ in range(5):
@@ -355,7 +378,7 @@ def read_game_state(pid=None):
                         level_mask=args[8], rare_chance=args[9])
     board = decode_board(raw)
     played = {cell["hand_slot"] for row in board for cell in row if cell["occupied"]}
-    return {
+    state = {
         "pid": pid, "module_base": module, "board_base": match + BOARD_OFFSET,
         "inventory_base": save + INVENTORY_OFFSET, "board": board,
         "opponent_parameters": opponent,
@@ -369,9 +392,13 @@ def read_game_state(pid=None):
         "player_hand": [
             {"slot": slot, "card_id": card, "played": slot in played,
              "name": CARD_NAMES[card] if card < len(CARD_NAMES) else None}
-            for slot, card in enumerate(hand, 5)
+            for slot, card in enumerate(hand[-5:], 5)
         ],
     }
+    if state["rules"]["open"]:
+        state["open_slots"] = list(hand)
+        state["opponent_hand"] = visible_opponent_cards(state, hand)
+    return state
 
 
 def read_revealed_trade_cards(pid=None):

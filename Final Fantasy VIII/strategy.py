@@ -101,6 +101,65 @@ def diff_prize(blue):
     return min(5, max(0, 2 * blue - 10))
 
 
+def open_move(board, hand, enemy, rules, elements, objective, diagnostics):
+    """Alpha-beta search with actual cards. Solve the last six squares fully."""
+    empty = board.count(None)
+    depth = empty if empty <= 6 else 3
+    mine = tuple(c["card_id"] for c in hand)
+
+    def search(layout, ours, theirs, blue_turn, left, alpha, beta):
+        if not left:
+            blue = len(ours) + sum(c is not None and c[1] == 1 for c in layout)
+            if None not in layout:
+                if blue == 5 and rules.get("sudden_death"):
+                    return 0.5 if objective == "win" else 1.0
+                return float(blue > 5) if objective == "win" else diff_prize(blue)
+            # At the horizon favour protected edges and retain strong cards.
+            value = 10 * (blue - 5)
+            for pos, cell in enumerate(layout):
+                if cell is None:
+                    continue
+                for side, other in enumerate(neighbours(pos)):
+                    if other is not None and layout[other] is None:
+                        value += (1 if cell[1] else -1) * (CARDS[cell[0]][side] + cell[2] - 6) * .35
+            return value + .12 * sum(sum(CARDS[c][:4]) for c in ours)
+        cards = ours if blue_turn else theirs
+        best = -float("inf") if blue_turn else float("inf")
+        for card in dict.fromkeys(cards):
+            i = cards.index(card)
+            rest = cards[:i] + cards[i+1:]
+            for pos, cell in enumerate(layout):
+                if cell is not None:
+                    continue
+                after = simulate(layout, pos, card, int(blue_turn), rules, elements)
+                value = search(after, rest if blue_turn else ours, theirs if blue_turn else rest,
+                               not blue_turn, left - 1, alpha, beta)
+                if blue_turn:
+                    best = max(best, value)
+                    alpha = max(alpha, best)
+                else:
+                    best = min(best, value)
+                    beta = min(beta, best)
+                if alpha >= beta:
+                    return best
+        return best
+
+    ranked = []
+    for i, entry in enumerate(hand):
+        for pos, cell in enumerate(board):
+            if cell is None:
+                after = simulate(board, pos, mine[i], 1, rules, elements)
+                value = search(after, mine[:i] + mine[i+1:], tuple(enemy), False,
+                               depth - 1, -float("inf"), float("inf"))
+                ranked.append((value, entry, pos))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    if diagnostics:
+        diagnostics("candidate_scores", objective=objective, model="open", depth=depth,
+                    opponent_hand=list(enemy), candidates=[
+                        dict(card=c["name"], position=p, score=round(v, 3)) for v,c,p in ranked])
+    return ranked[0][1:]
+
+
 def choose_move(state, diagnostics=None, distribution=None, strategy="auto"):
     cells = [cell for row in state["board"] for cell in row]
     board = [(c["card_id"], c["owner_id"], c["modifier"]) if c["occupied"] else None
@@ -108,10 +167,18 @@ def choose_move(state, diagnostics=None, distribution=None, strategy="auto"):
     elements = [c["board_element_id"] for c in cells]
     rules = state["rules"]
     objective = objective_for(state["trade_rule"], strategy)
-    quantities = [c["quantity"] for c in state["inventory"]]
     hand = [c for c in state["player_hand"] if not c["played"]]
     if not hand or None not in board:
         raise RuntimeError("No legal move")
+    enemy_count = board.count(None) + 1 - len(hand)
+    if rules.get("open"):
+        visible = state.get("opponent_hand")
+        if (isinstance(visible, (list, tuple)) and len(visible) == enemy_count
+                and all(type(c) is int and 0 <= c < len(CARDS) for c in visible)):
+            return open_move(board, hand, visible, rules, elements, objective, diagnostics)
+        if diagnostics:
+            diagnostics("open_hand_unavailable", expected=enemy_count)
+    quantities = [c["quantity"] for c in state["inventory"]]
     # Consider every card whose identity could still be in the hidden hand.
     # Skipping card IDs can miss Plus combinations made by specific values.
     own = {c["card_id"] for c in state["player_hand"]}
@@ -132,7 +199,6 @@ def choose_move(state, diagnostics=None, distribution=None, strategy="auto"):
             if i < 77 or i in distribution["weights"]:
                 weights[i] = distribution["weights"].get(i, 0)
         possible = [i for i in possible if weights[i] > 0]
-    enemy_count = (board.count(None) + 1) - len(hand)
 
     def score(layout, remaining):
         blue = remaining
@@ -248,7 +314,7 @@ def choose_move(state, diagnostics=None, distribution=None, strategy="auto"):
     ranked = sorted(((evaluate(move, lookahead=True), move) for move in moves),
                     key=lambda item: item[0], reverse=True)
     if diagnostics:
-        diagnostics("candidate_scores", objective=objective, candidates=[
+        diagnostics("candidate_scores", objective=objective, model="distribution", candidates=[
             dict(card=move[0]["name"], position=move[1], score=round(value, 3))
             for value, move in ranked], enemy_cards_considered=len(possible))
     return ranked[0][1]

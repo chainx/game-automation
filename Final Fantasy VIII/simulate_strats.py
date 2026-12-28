@@ -1,4 +1,4 @@
-"""Seeded Monte Carlo comparison of hidden-hand Triple Triad strategies.
+"""Seeded Monte Carlo comparison of closed and Open Triple Triad strategies.
 
 Example: python simulate_strats.py --strategy both --opponent Zell --games 100
     --hand Seifer Zell Quistis Odin Diablos --distribution uniform
@@ -42,6 +42,8 @@ def play_round(strategy, mine, enemy, pdf, rng, trade, rules, elements, first):
                           board_element_id=elements[i], hand_slot=slots[i])
                      for i, c in enumerate(board)]
             state["board"] = [cells[i:i+3] for i in (0, 3, 6)]
+            if rules.get("open"):
+                state["opponent_hand"] = enemy.copy()
             if callable(strategy):
                 entry, pos = strategy(state, distribution={"weights": pdf.copy()})
                 if not any(entry is h and not h["played"] for h in hand) or (
@@ -69,7 +71,7 @@ def play_round(strategy, mine, enemy, pdf, rng, trade, rules, elements, first):
 
 
 def simulate_strats(strategy, hand, opponent, pdf=None, games=100, seed=42, trade="Diff",
-                    plus=True, same=False, sudden_death=False, elements=None):
+                    plus=True, same=False, sudden_death=False, elements=None, open_rule=False):
     """Return probabilities keyed by player score. PDF maps card IDs/names to weights.
 
     A custom strategy(state, distribution=...) returns an unplayed player_hand
@@ -94,7 +96,7 @@ def simulate_strats(strategy, hand, opponent, pdf=None, games=100, seed=42, trad
     weights = {i: w for i, w in weights.items() if w and (i < 77 or i not in mine)}
     if len(weights) < 5:
         raise ValueError("The opponent needs at least five distinct eligible cards")
-    rules = dict(plus=plus, same=same, same_wall=False, sudden_death=sudden_death,
+    rules = dict(open=open_rule, plus=plus, same=same, same_wall=False, sudden_death=sudden_death,
                  elemental=elements is not None)
     elements = [0]*9 if elements is None else elements
     if len(elements) != 9:
@@ -137,6 +139,8 @@ def main():
     parser.add_argument("--trade", choices=["One", "Diff", "Direct", "All"], default="Diff")
     parser.add_argument("--plus", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--same", action="store_true")
+    parser.add_argument("--open", dest="open_rule", action="store_true",
+                        help="Use the opponent's remaining visible cards")
     parser.add_argument("--sudden-death", action="store_true")
     args = vars(parser.parse_args())
     mode = args.pop("strategy")
@@ -148,7 +152,8 @@ def main():
             parser.error("The PDF must be a JSON object")
         for mode in (["win", "diff"] if mode == "both" else [mode]):
             result = simulate_strats(mode, pdf=pdf, **args)
-            print(f"{objective_for(args['trade'], mode)} vs {args['opponent']} | {args['games']} games")
+            visibility = "Open" if args["open_rule"] else "Closed"
+            print(f"{objective_for(args['trade'], mode)} vs {args['opponent']} | {visibility} | {args['games']} games")
             for score, probability in result.items():
                 print(f"{score:2}-{10-score:<2}  margin {2*score-10:+3}  {probability:8.3%}")
             win = sum(result[i] for i in range(6, 11))

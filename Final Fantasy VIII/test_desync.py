@@ -1,11 +1,142 @@
 import unittest
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 import numpy as np
 import automation as bot
+import board_reader as reader
 from observations import opening_hands
 
 from automation import verified_hand_row
 from strategy import simulate
+
+
+class DiagnosticTests(unittest.TestCase):
+    def test_quiet_mode_records_unknown_status_and_last_game_frame(self):
+        runner = bot.TripleTriad()
+        runner.stage = "match"
+        runner.match_id = 123
+        cells = [dict(raw="FE 00", status=254, occupied=None)]
+        runner.trace_board(cells, 3)
+        runner.trace_board(cells, 3)
+        runner.last_frame = bot.time.monotonic(), np.zeros((20, 20, 3), np.uint8)
+        with TemporaryDirectory() as folder, patch.object(bot.LOG, "isEnabledFor", return_value=True):
+            runner.session_log = Path(folder) / "test.jsonl"
+            runner.event("input", key="x")
+            runner.event("desync", reason="FFVIII lost focus")
+            record = json.loads(runner.session_log.read_text().splitlines()[-1])
+            self.assertEqual(record["last_input"]["key"], "x")
+            self.assertEqual(len(record["board_history"]), 1)
+            self.assertEqual(record["board_history"][0]["unknown_status"], {"0": "0xFE"})
+            self.assertTrue((Path(folder) / record["screenshot"]).read_bytes().startswith(b"\x89PNG"))
+        runner.reset_diagnostics()
+        self.assertFalse(runner.board_history)
+        self.assertIsNone(runner.last_frame)
+
+    def test_history_bounded_and_image_failure_nonfatal(self):
+        runner = bot.TripleTriad()
+        for i in range(20):
+            runner.trace_board([dict(raw=str(i), occupied=True)], None)
+        self.assertEqual(len(runner.board_history), 12)
+        runner.last_frame = bot.time.monotonic(), np.zeros((20, 20, 3), np.uint8)
+        runner.session_log = Path("test.jsonl")
+        with patch.object(Path, "write_bytes", side_effect=OSError("disk full")):
+            self.assertEqual(runner.diagnostics("resync")["screenshot_error"], "disk full")
+
+
+class BoardStatusTests(unittest.TestCase):
+    def test_caraway_seventh_move_preserves_centre_card(self):
+        raw = bytearray(reader.BOARD_SIZE)
+        records = ("0200010000000000", "02000A0100000000", "0200590901000000",
+                   "02006C0501000000", "8200070200000000", "0200020300000000",
+                   "0000020300000000", "00005B0801000000", "0200670701000000")
+        for offset, record in zip(reader.CELL_OFFSETS, records):
+            raw[offset:offset+8] = bytes.fromhex(record)
+        state = dict(board=reader.decode_board(raw), trade_rule="One",
+                     rules=dict(unknown=False, same=True, plus=False, same_wall=False, elemental=False),
+                     player_hand=[dict(card_id=i, name=bot.CARD_NAMES[i]) for i in (108,105,103,91,89)])
+        predicted = [(1,0,0), (10,0,0), (89,1,0), (108,1,0), (7,0,0),
+                     None, None, None, (103,1,0)]
+        self.assertEqual(sum(bool(c["occupied"]) for c in bot.cells_of(state)), 7)
+        bot.validate_board(state)
+        self.assertEqual(bot.layout(state), bot.after_reply(predicted, state))
+
+
+class RewardChoiceTests(unittest.TestCase):
+    def test_one_trade_breaks_zero_tie_by_reserve_yield(self):
+        runner = bot.TripleTriad()
+        runner.pid = 1
+        runner.select_reward_subset = Mock()
+        runner.event = Mock()
+        # Funguar, Cockatrice, Blood Soul, Gesper and Bite Bug.
+        offered = [1, 10, 8, 6, 2]
+        with patch.object(bot, "read_stock", return_value=({i: 100 for i in range(1, 199)}, {})):
+            chosen = runner.pick_rewards(offered, 1, [2] * 110)
+        self.assertEqual(runner.event.call_args.kwargs["values"], [0] * 5)
+        self.assertEqual(chosen, [6])
+        runner.select_reward_subset.assert_called_once_with([3], 1)
+
+    def test_diff_prioritizes_actual_shortage_over_reserve(self):
+        runner = bot.TripleTriad()
+        runner.pid = 1
+        runner.select_reward_subset = Mock()
+        with patch.object(bot, "read_stock", return_value=({}, {49: 300})):
+            chosen = runner.pick_rewards([5, 8, 10, 1, 2], 2, [1] * 110)
+        self.assertEqual(chosen, [10, 8])
+
+
+class ChallengeTests(unittest.TestCase):
+    def test_repeat_challenge_stops_at_opening_panel(self):
+        runner = bot.TripleTriad()
+        field = np.zeros((720, 960, 3), np.uint8)
+        opening = field.copy()
+        opening[10:90, 10:250] = 90
+        runner.screen = Mock(side_effect=[field, field, opening, field])
+        runner.tap = Mock()
+        blank = (None, [], "")
+        yes = ((50, 100), [(50, 100, "yes")], "play cards yes no")
+        rules = ((50, 100), [(50, 100, "play")], "trade one play quit")
+        runner.menu = Mock(side_effect=[blank, blank, blank, yes, rules])
+        runner.read = Mock(return_value=dict(trade_rule="One", rules={"unknown": False}))
+        with patch.object(bot, "anchored_cursor", return_value=0), patch.object(bot.time, "sleep"):
+            runner.challenge()
+        self.assertEqual([c.args[0] for c in runner.tap.call_args_list],
+                         [bot.CHALLENGE, bot.CHALLENGE, bot.CONFIRM, bot.CONFIRM])
+
+    def run_pages(self, pages):
+        runner = bot.TripleTriad()
+        runner.screen = Mock(return_value=object())
+        runner.tap = Mock()
+        runner.read = Mock(return_value=dict(trade_rule="Diff", rules={"unknown": False}))
+        rules = ((50, 100), [(50, 100, "play")], "trade diff play quit")
+        runner.menu = Mock(side_effect=[p for p in pages for _ in range(2)] + [rules])
+        with patch.object(bot, "panel_lines", return_value=[]), \
+             patch.object(bot, "anchored_cursor", return_value=0), patch.object(bot.time, "sleep"):
+            runner.challenge()
+        return [call.args[0] for call in runner.tap.call_args_list]
+
+    def test_two_pages_and_missed_first_confirm(self):
+        intro = (None, [], "general caraway welcome back")
+        invite = ((50, 100), [(50, 100, "yes")], "want to play cards yes no")
+        for pages in ([invite], [intro, invite], [intro, intro, invite]):
+            self.assertEqual(self.run_pages(pages), [bot.CHALLENGE] + [bot.CONFIRM] * (len(pages) + 1))
+
+    def test_ignore_negative_and_missing_cursor(self):
+        lines = [(50, 100, "yes"), (50, 140, "no")]
+        pages = [(point, lines, "play cards yes no") for point in (None, (50, 140))]
+        self.assertEqual(self.run_pages(pages), [bot.CHALLENGE, bot.CONFIRM])
+
+    def test_refuse_rule_mixing(self):
+        with self.assertRaisesRegex(RuntimeError, "Rule mixing"):
+            self.run_pages([(None, [], "mix rules and play cards")])
+
+    def test_caraway_live_ocr(self):
+        intro = "you seen to reem rules unfamiliar to this region. let’s play a game with balamb’s rules and ours."
+        self.assertTrue(bot.mixing_offer(intro))
+        lines = [(69, 144, "some cards together?"), (63, 201, "om yes"), (150, 236, "ne)")]
+        self.assertTrue(bot.affirmative((127, 198), lines))
+        self.assertFalse(bot.affirmative((127, 235), lines))
 
 
 class NoticeTests(unittest.TestCase):
@@ -28,6 +159,32 @@ class PlusRegressionTests(unittest.TestCase):
 
 
 class HandVerificationTests(unittest.TestCase):
+    def test_after_zell_visible_glove_merged_with_card(self):
+        runner = bot.TripleTriad()
+        frame = np.zeros((720, 960, 3), dtype=np.uint8)
+
+        def glove(row, merged=False):
+            x, y = bot.HAND_ANCHORS[row]
+            frame[y-10:y+20, x-54:x-31] = 255
+            frame[y-8:y+2, x-31:x] = 255
+            if merged:
+                frame[y-8:y+2, x:x+30] = 255
+
+        glove(1)
+        self.assertEqual(runner.locate_cursor(frame, bot.HAND_ANCHORS), 1)
+        frame.fill(0)
+        self.assertIsNone(runner.locate_cursor(frame, bot.HAND_ANCHORS))
+        glove(3, merged=True)
+        self.assertIsNone(bot.anchored_cursor(frame, bot.HAND_ANCHORS))
+        self.assertEqual(runner.locate_cursor(frame, bot.HAND_ANCHORS), 3)
+        runner.screen = Mock(return_value=frame)
+        runner.guard = Mock()
+        runner.tap = Mock()
+        runner.move_cursor(bot.HAND_ANCHORS, 3, 1)
+        runner.tap.assert_not_called()
+        glove(4, merged=True)
+        self.assertIsNone(runner.locate_cursor(frame, bot.HAND_ANCHORS))
+
     def exercise_ifrit(self, live, label="ici"):
         runner = bot.TripleTriad()
         runner.pid = 1

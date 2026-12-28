@@ -1,6 +1,6 @@
 """Run beside an NPC. F10 starts or stops. English UI, default keyboard controls."""
 import argparse
-from collections import Counter
+from collections import Counter, deque
 import ctypes
 import json
 import logging
@@ -22,7 +22,8 @@ from pynput.keyboard import Key, Listener
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from game_automation import game_automation
 from board_reader import (CARD_NAMES, WindowsMemory, read_game_state,
-                          read_rematch_hand, read_revealed_trade_cards, read_stock)
+                          read_rematch_hand, read_revealed_trade_cards, read_stock,
+                          visible_opponent_cards)
 from strategy import choose_move, load_distribution, profile_path, simulate
 from refinement import available_stock, reward_value
 from observations import update_profile
@@ -33,7 +34,7 @@ KEY_HOLD = 0.05
 KEY_GAP = 0.07
 LAST_CARD_GAP = 0.5
 MATCH_START_GAP = 1.8
-GAME_RESTART_DELAY = 2
+GAME_RESTART_DELAY = 1.0
 LOG = logging.getLogger("triad")
 LOG.propagate = False
 LOG.addHandler(logging.NullHandler())
@@ -113,17 +114,35 @@ def text_lines(frame):
     return [(x, y, " ".join(words).lower()) for x, y, words in lines.values()]
 
 
-def panel_lines(frame):
-    """OCR only the game's grey dialogue panels to avoid background artwork."""
+def mixing_offer(text):
+    return bool(re.search(r"\b(mix\w*|spread\w*)\b", text) or
+                "unfamiliar to this region" in text or "rules and ours" in text)
+
+
+def affirmative(point, lines):
+    # The glove can be recognized as a short prefix on the selected row.
+    return point is not None and any(
+        abs(y - point[1]) < 18 and
+        re.match(r"^\W*(?:om\s+)?(yes|play|sure|ok|of course|let.s play)\b", line)
+        for _, y, line in lines)
+
+
+def dialogue_panels(frame):
     hsv = cv2.cvtColor(frame, cv2.COLOR_RGB2HSV)
     mask = cv2.inRange(hsv, (0, 0, 45), (180, 5, 120))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
-    lines = []
     for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
         x, y, w, h = cv2.boundingRect(contour)
         if w >= 110 and h >= 40 and cv2.contourArea(contour) / (w * h) > 0.65:
-            crop = frame[y:y+h, x:x+w]
-            lines.extend((x + lx, y + ly, line) for lx, ly, line in text_lines(crop))
+            yield x, y, w, h
+
+
+def panel_lines(frame):
+    """OCR only the game's grey dialogue panels to avoid background artwork."""
+    lines = []
+    for x, y, w, h in dialogue_panels(frame):
+        crop = frame[y:y+h, x:x+w]
+        lines.extend((x + lx, y + ly, line) for lx, ly, line in text_lines(crop))
     return lines
 
 
@@ -244,6 +263,7 @@ class TripleTriad(game_automation):
         self.override = opponent
         self.session_profiles = set()
         self.distribution = None
+        self.hand_template = None
         self.unrecovered = Counter()
         self.f10_down = False
         self.stage = "idle"
@@ -252,9 +272,55 @@ class TripleTriad(game_automation):
         self.gained = self.lost = 0
         self.session_active = False
         self.session_log = None
+        self.reset_diagnostics()
+
+    def reset_diagnostics(self):
+        self.board_history = deque(maxlen=12)
+        self.last_frame = None
+        self.last_input = None
+        self.saved_frames = 0
+        self.last_menu = None
+
+    def trace_board(self, cells, cursor_row):
+        raw = [c.get("raw") for c in cells]
+        if self.board_history and self.board_history[-1]["raw_cells"] == raw:
+            return
+        self.board_history.append(dict(
+            timestamp_ms=time.time_ns() // 1_000_000, cursor=cursor_row,
+            count=sum(bool(c["occupied"]) for c in cells), raw_cells=raw,
+            unknown_status={i: f"0x{c['status']:02X}" for i, c in enumerate(cells)
+                            if c["occupied"] is None}))
+
+    def diagnostics(self, event):
+        details = dict(last_input=self.last_input, board_history=list(self.board_history))
+        if self.stage == "challenge":
+            details["menu"] = self.last_menu
+        # Use only the last focus-checked game crop, even after alt-tab.
+        if self.last_frame is None:
+            return details
+        captured, frame = self.last_frame
+        details["frame_age_ms"] = round((time.monotonic() - captured) * 1000)
+        if not self.session_log or (event != "desync" and self.saved_frames >= 3):
+            return details
+        path = self.session_log.with_name(
+            f"{self.session_log.stem}_{self.match_id}_{self.stage}_{event}_{self.saved_frames}.png")
+        try:
+            ok, png = cv2.imencode(".png", cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
+            if not ok:
+                raise OSError("PNG encoding failed")
+            path.write_bytes(png.tobytes())
+            details["screenshot"] = path.name
+            self.saved_frames += 1
+        except (cv2.error, OSError) as exc:
+            details["screenshot_error"] = str(exc)
+        return details
 
     def event(self, event, **data):
         if LOG.isEnabledFor(logging.INFO):
+            if event == "input":
+                self.last_input = dict(timestamp_ms=time.time_ns() // 1_000_000, **data)
+            elif event in ("resync", "desync"):
+                data.update(self.diagnostics(event))
             line = json.dumps(dict(time=time.strftime("%Y-%m-%d %H:%M:%S"),
                                      timestamp_ms=time.time_ns() // 1_000_000,
                                      match=self.match_id, stage=self.stage, event=event,
@@ -343,7 +409,9 @@ class TripleTriad(game_automation):
             frame = camera().grab(region=region)
             self.guard()
             if frame is not None and frame[::16, ::16].max() > 30:
-                return cv2.resize(frame, (960, 720), interpolation=cv2.INTER_AREA)
+                crop = cv2.resize(frame, (960, 720), interpolation=cv2.INTER_AREA)
+                self.last_frame = time.monotonic(), crop
+                return crop
             time.sleep(0.04)
         raise RuntimeError("No fresh FFVIII frame from DirectX")
 
@@ -368,28 +436,42 @@ class TripleTriad(game_automation):
     def menu(self):
         frame = self.screen()
         lines = panel_lines(frame)
-        return cursor(frame), lines, " ".join(line for _, _, line in lines)
+        point = cursor(frame)
+        self.last_menu = dict(cursor=point, lines=lines)
+        return point, lines, " ".join(line for _, _, line in lines)
 
     def challenge(self):
         field = self.screen()
         initial = " ".join(line for _, _, line in panel_lines(field))
-        if ("trade" in initial and "quit" in initial) or "wanna play" in initial or "challenge me at cards" in initial:
+        check("some cards together" not in initial, "Cannot verify previous rule offer on resume")
+        if (mixing_offer(initial) or
+                ("trade" in initial and "quit" in initial) or "wanna play" in initial
+                or "challenge me at cards" in initial or "caraway" in initial):
             field = None
         else:
             self.tap(CHALLENGE)
         deadline = time.monotonic() + 25
-        next_challenge = time.monotonic() + 2
         retries = 0
+        dialogue_seen = field is None
+        previous = last_sent = None
+        pages = repeats = 0
+        initial_lines = set(initial.split()) if field is not None else set()
         while time.monotonic() < deadline:
-            time.sleep(0.12)
+            time.sleep(0.04)
             point, lines, text = self.menu()
-            if not text and field is not None and retries < 2 and time.monotonic() >= next_challenge:
+            current = (text, bool(point))
+            stable = current == previous
+            previous = current
+            if text or point:
+                dialogue_seen = True
+            if not dialogue_seen and retries < 20:
                 frame = self.screen()
-                if cv2.absdiff(cv2.resize(field, (48, 36)), cv2.resize(frame, (48, 36))).mean() < 8:
+                if next(dialogue_panels(frame), None) is not None or cursor(frame):
+                    dialogue_seen = True
+                elif cv2.absdiff(cv2.resize(field, (48, 36)), cv2.resize(frame, (48, 36))).mean() < 8:
                     self.event("retry", reason="challenge still on field")
                     self.tap(CHALLENGE)
                     retries += 1
-                    next_challenge = time.monotonic() + 2
                 continue
             if "trade" in text and "play" in text and "quit" in text:
                 if not point or not any("play" in line and abs(y - point[1]) < 18
@@ -404,23 +486,43 @@ class TripleTriad(game_automation):
                        for rule, enabled in state["rules"].items()):
                     continue
 
-                self.tap(CONFIRM, wait=1.1)
-                if anchored_cursor(self.screen(), LIST_ANCHORS) is None:
+                self.tap(CONFIRM, wait=0.18)
+                if not state["rules"].get("random") and anchored_cursor(self.screen(), LIST_ANCHORS) is None:
                     _, _, prompt = self.menu()
                     if all(word in prompt for word in ("trade", "play", "quit")):
                         self.event("retry", reason="Play prompt still open")
                         continue
                 return state, field
+            if mixing_offer(text):
+                raise RuntimeError("Rule mixing prompt")
             if "trade" in text or "rules" in text or "quit" in text:
                 continue
-            if "card" in text or "play" in text or "challenge" in text:
-                check("mix" not in text and "spread" not in text, "Rule mixing prompt")
-                if point:
-                    if not any(abs(y - point[1]) < 25 and re.search(r"\b(yes|play|sure|ok)\b", line)
-                               for _, y, line in lines):
-                        continue
-
-                self.tap(CONFIRM, wait=1.2)
+            if not set(text.split()) - initial_lines:
+                continue
+            # Introductory pages may contain no card-related words at all.
+            # Require a visible affirmative cursor for a choice, even if OCR
+            # saw the options before the glove appeared.
+            if point:
+                if not affirmative(point, lines):
+                    continue
+                if not stable and (current == last_sent or not re.search(r"\bcards?\b", text)):
+                    continue
+            elif (not stable or len(re.findall(r"[a-z]{2,}", text)) < 2 or
+                  any(re.fullmatch(r"\W*(yes|no|ok|play|sure|cancel)\W*", line)
+                      for _, _, line in lines)):
+                continue
+            if current == last_sent:
+                repeats += 1
+                check(repeats <= 2, "Challenge dialogue did not advance")
+                self.event("retry", reason="challenge dialogue unchanged", text=text)
+            else:
+                pages += 1
+                check(pages <= 5, "Unexpected challenge dialogue sequence")
+                repeats = 0
+            self.event("challenge_dialogue", page=pages, text=text, cursor=point)
+            self.tap(CONFIRM, wait=0.12)
+            last_sent = current
+            previous = None
         raise RuntimeError("Challenge prompt unavailable or rules mismatch")
 
     def deck(self, state):
@@ -500,9 +602,34 @@ class TripleTriad(game_automation):
             self.tap(CONFIRM, wait=MATCH_START_GAP)
         return wanted
 
+    def locate_cursor(self, frame, anchors):
+        row = anchored_cursor(frame, anchors)
+        if anchors is not HAND_ANCHORS:
+            return row
+        # Learn the glove from a clean turn. Bright artwork touching its
+        # outline can merge contours without changing the glove interior.
+        if row is not None:
+            if self.hand_template is None:
+                x, y = anchors[row]
+                patch = frame[y-10:y+20, x-54:x]
+                mask = cv2.inRange(patch, (180,)*3, (255,)*3)
+                if 0.25 < mask.mean() / 255 < 0.8:
+                    self.hand_template = mask
+            return row
+        if self.hand_template is None:
+            return None
+        matches = []
+        for index, (x, y) in enumerate(anchors):
+            area = frame[y-22:y+32, x-66:x+12]
+            mask = cv2.inRange(area, (180,)*3, (255,)*3)
+            score = cv2.matchTemplate(mask, self.hand_template, cv2.TM_CCOEFF_NORMED).max()
+            if score >= 0.85:
+                matches.append(index)
+        return matches[0] if len(matches) == 1 else None
+
     def move_cursor(self, anchors, target, columns):
         for _ in range(5):
-            current = self.wait_for(lambda: anchored_cursor(self.screen(), anchors), "cursor", 4)
+            current = self.wait_for(lambda: self.locate_cursor(self.screen(), anchors), "cursor", 4)
             self.event("cursor", current=current, target=target)
             if current == target:
                 return
@@ -515,7 +642,7 @@ class TripleTriad(game_automation):
                 self.tap(Key.right if col < target_col else Key.left)
             for _ in range(abs(target_row - row)):
                 self.tap(Key.down if row < target_row else Key.up)
-        check(anchored_cursor(self.screen(), anchors) == target, "Cursor did not reach target")
+        check(self.locate_cursor(self.screen(), anchors) == target, "Cursor did not reach target")
 
     def play(self, state, rematch):
         start = time.monotonic()
@@ -534,19 +661,20 @@ class TripleTriad(game_automation):
             if rematch:
                 current["player_hand"] = read_rematch_hand(self.pid)
             check(signature(current) == signature(state) and
-                  current["player_hand"] == state["player_hand"],
+                  current["player_hand"] == state["player_hand"] and
+                  current.get("open_slots") == state.get("open_slots"),
                   "Board or hand changed before placement")
 
         for attempt in range(4):
             self.move_cursor(HAND_ANCHORS, row, 1)
             frame = self.screen()
             label = clean(pytesseract.image_to_string(frame[600:655, 265:695], config="--psm 7"))
-            if (anchored_cursor(frame, HAND_ANCHORS) != row or
+            if (self.locate_cursor(frame, HAND_ANCHORS) != row or
                     not (SequenceMatcher(None, label, expected).ratio() >= 0.7 or expected in label)):
                 self.event("retry", reason="hand OCR", expected=expected, label=label, row=row)
                 live = read_rematch_hand(self.pid)
                 known_other = label != expected and any(clean(name) == label for name in CARD_NAMES)
-                if (known_other or attempt == 0 or anchored_cursor(frame, HAND_ANCHORS) != row
+                if (known_other or attempt == 0 or self.locate_cursor(frame, HAND_ANCHORS) != row
                         or not verified_hand_row(live, entry, row)):
                     row = next((c["row"] for c in live if c["slot"] == entry["slot"]
                                 and c["card_id"] == entry["card_id"]), row)
@@ -585,6 +713,7 @@ class TripleTriad(game_automation):
         raise RuntimeError("Cannot verify placement")
 
     def match(self, initial, expected):
+        self.hand_template = None
         rematch = False
         predicted = [None] * 9
         spare = None
@@ -593,19 +722,34 @@ class TripleTriad(game_automation):
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             frame = self.screen()
-            point = anchored_cursor(frame, HAND_ANCHORS)
+            point = self.locate_cursor(frame, HAND_ANCHORS)
             state = self.read()
             cells = cells_of(state)
+            self.trace_board(cells, point)
             count = sum(bool(c["occupied"]) for c in cells)
             played = 9 - predicted.count(None)
             next_turn = count == min(9, played + 1) or played == count == 0
             if not next_turn or (count != 9 and point is None):
                 candidate = None
+                if deadline - time.monotonic() < 40:
+                    unknown = self.board_history[-1]["unknown_status"]
+                    issue = (f"Unknown board status by square: {unknown}" if unknown else
+                             "Waiting for hand cursor" if next_turn else "Waiting for board update")
+                    if issue != last_issue:
+                        last_issue = issue
+                        self.event("resync", reason=issue, board=layout(state), played=played,
+                                   hand=state["player_hand"], cursor=point,
+                                   template_available=self.hand_template is not None,
+                                   predicted=predicted, observed_count=count,
+                                   missing_squares=[i for i, c in enumerate(cells)
+                                                    if predicted[i] and not c["occupied"]])
                 time.sleep(0.06)
                 continue
             try:
                 if rematch and count < 9:
                     state["player_hand"] = read_rematch_hand(self.pid)
+                    if state["rules"]["open"]:
+                        state["opponent_hand"] = visible_opponent_cards(state, state["open_slots"])
                 validate_board(state, rematch)
                 check((state["rules_mask"], state["trade_id"]) ==
                       (initial["rules_mask"], initial["trade_id"]), "Rules changed")
@@ -624,11 +768,12 @@ class TripleTriad(game_automation):
                 if str(exc) != last_issue:
                     last_issue = str(exc)
                     self.event("resync", reason=last_issue, board=layout(state),
-                               hand=state["player_hand"], expected=expected)
+                               hand=state["player_hand"], expected=expected, predicted=predicted,
+                               cursor=point)
                 time.sleep(0.08)
                 continue
 
-            key = signature(state), state["player_hand"]
+            key = signature(state), state["player_hand"], state.get("opponent_hand")
             if key != candidate:
                 candidate = key
                 time.sleep(0.16 if count == 9 else 0.045)
@@ -717,6 +862,7 @@ class TripleTriad(game_automation):
                 return int(match[1]) if match else None
 
             shown = self.wait_for(prompt_count, "number of rewards", 5)
+            check(trade != "One" or shown == 1, "One trade requires exactly one reward")
             if shown != amount:
                 self.event("desync", reason="reward count corrected", expected=amount, actual=shown)
                 amount = shown
@@ -798,13 +944,17 @@ class TripleTriad(game_automation):
         while len(targets) < amount:
             projected = available_stock(*stock, counts) if stock is not None else None
             values = [reward_value(i, counts[i], projected) for i in revealed]
-            target = max(available, key=values.__getitem__)
-            rounds.append(values)
+            # When every useful refinement is already stocked, prefer the
+            # best reserve yield, then the card with fewer copies.
+            reserve = [reward_value(i, counts[i]) for i in revealed]
+            target = max(available, key=lambda i: (values[i], reserve[i], -counts[revealed[i]], -i))
+            rounds.append(dict(values=values, reserve=reserve, quantities=[counts[i] for i in revealed],
+                               target=target))
             counts[revealed[target]] += 1
             targets.append(target)
             available.remove(target)
         self.event("rewards", offered=[CARD_NAMES[i] for i in revealed], targets=sorted(targets),
-                   values=rounds[0] if rounds else [], rounds=rounds)
+                   values=rounds[0]["values"] if rounds else [], rounds=rounds)
         self.select_reward_subset(targets, amount)
         return [revealed[slot] for slot in targets]
 
@@ -879,6 +1029,7 @@ class TripleTriad(game_automation):
                            (f": {last_issue}" if last_issue else ""))
 
     def main(self):
+        self.reset_diagnostics()
         self.match_id = time.time_ns()
         self.stage = "challenge"
         try:
