@@ -13,6 +13,19 @@ from strategy import simulate
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_stop_uses_display_name_but_updates_by_id(self):
+        runner = bot.TripleTriad()
+        runner.session_active = True
+        runner.session_profiles = {"229"}
+        runner.session_log = Path("session.jsonl")
+        runner.event = Mock()
+        with patch.object(bot, "opponent_names", return_value={"229": "General Caraway"}), \
+             patch.object(bot, "update_profile", return_value=2) as update, \
+             patch("builtins.print") as output:
+            runner.report_stop()
+        update.assert_called_once_with(Path("session.jsonl"), "229")
+        output.assert_any_call("General Caraway profile updated with 2 hands", flush=True)
+
     def test_quiet_mode_records_unknown_status_and_last_game_frame(self):
         runner = bot.TripleTriad()
         runner.stage = "match"
@@ -87,6 +100,24 @@ class RewardChoiceTests(unittest.TestCase):
 
 
 class ChallengeTests(unittest.TestCase):
+    def test_already_open_reluctant_npc_prompt(self):
+        lines = [(54, 92, "i?m not really up for playing cards"),
+                 (151, 140, "...| still want to play"), (150, 191, "forget it")]
+        self.assertEqual(bot.challenge_choice((127, 150), lines), 0)
+        self.assertEqual(bot.challenge_choice((127, 191), lines), 1)
+        runner = bot.TripleTriad()
+        frame = np.zeros((720, 960, 3), dtype=np.uint8)
+        runner.screen = Mock(return_value=frame)
+        runner.tap = Mock()
+        runner.read = Mock(return_value=dict(trade_rule="One", rules={"unknown": False}))
+        runner.menu = Mock(side_effect=[((127, 150), lines, "i still want to play cards"), ((127, 150), lines, "i still want to play cards"),
+                                      ((50, 100), [(50, 100, "play")], "trade one play quit")])
+        with patch.object(bot, "panel_lines", return_value=lines), \
+             patch.object(bot, "cursor", return_value=(127, 150)), \
+             patch.object(bot, "anchored_cursor", return_value=0), patch.object(bot.time, "sleep"):
+            runner.challenge()
+        self.assertEqual([c.args[0] for c in runner.tap.call_args_list], [bot.CONFIRM, bot.CONFIRM])
+
     def test_repeat_challenge_stops_at_opening_panel(self):
         runner = bot.TripleTriad()
         field = np.zeros((720, 960, 3), np.uint8)
@@ -95,9 +126,9 @@ class ChallengeTests(unittest.TestCase):
         runner.screen = Mock(side_effect=[field, field, opening, field])
         runner.tap = Mock()
         blank = (None, [], "")
-        yes = ((50, 100), [(50, 100, "yes")], "play cards yes no")
+        yes = ((50, 100), [(50, 100, "anything"), (50, 140, "another option")], "play cards yes no")
         rules = ((50, 100), [(50, 100, "play")], "trade one play quit")
-        runner.menu = Mock(side_effect=[blank, blank, blank, yes, rules])
+        runner.menu = Mock(side_effect=[blank, blank, blank, yes, yes, rules])
         runner.read = Mock(return_value=dict(trade_rule="One", rules={"unknown": False}))
         with patch.object(bot, "anchored_cursor", return_value=0), patch.object(bot.time, "sleep"):
             runner.challenge()
@@ -118,25 +149,25 @@ class ChallengeTests(unittest.TestCase):
 
     def test_two_pages_and_missed_first_confirm(self):
         intro = (None, [], "general caraway welcome back")
-        invite = ((50, 100), [(50, 100, "yes")], "want to play cards yes no")
+        invite = ((50, 100), [(50, 100, "anything"), (50, 140, "another option")], "want to play cards yes no")
         for pages in ([invite], [intro, invite], [intro, intro, invite]):
             self.assertEqual(self.run_pages(pages), [bot.CHALLENGE] + [bot.CONFIRM] * (len(pages) + 1))
 
     def test_ignore_negative_and_missing_cursor(self):
         lines = [(50, 100, "yes"), (50, 140, "no")]
         pages = [(point, lines, "play cards yes no") for point in (None, (50, 140))]
-        self.assertEqual(self.run_pages(pages), [bot.CHALLENGE, bot.CONFIRM])
+        self.assertEqual(self.run_pages(pages), [bot.CHALLENGE, bot.Key.up, bot.CONFIRM])
 
     def test_refuse_rule_mixing(self):
         with self.assertRaisesRegex(RuntimeError, "Rule mixing"):
             self.run_pages([(None, [], "mix rules and play cards")])
 
     def test_caraway_live_ocr(self):
-        intro = "you seen to reem rules unfamiliar to this region. let’s play a game with balamb’s rules and ours."
+        intro = "you seen to reem rules unfamiliar to this region. letâ€™s play a game with balambâ€™s rules and ours."
         self.assertTrue(bot.mixing_offer(intro))
         lines = [(69, 144, "some cards together?"), (63, 201, "om yes"), (150, 236, "ne)")]
-        self.assertTrue(bot.affirmative((127, 198), lines))
-        self.assertFalse(bot.affirmative((127, 235), lines))
+        self.assertEqual(bot.challenge_choice((127, 198), lines), 0)
+        self.assertIsNone(bot.challenge_choice((127, 235), lines))
 
 
 class NoticeTests(unittest.TestCase):

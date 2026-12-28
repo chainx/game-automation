@@ -4,6 +4,7 @@ from collections import Counter, deque
 import ctypes
 import json
 import logging
+import os
 from ctypes import wintypes
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -120,12 +121,23 @@ def mixing_offer(text):
                 "unfamiliar to this region" in text or "rules and ours" in text)
 
 
-def affirmative(point, lines):
-    # The glove can be recognized as a short prefix on the selected row.
-    return point is not None and any(
-        abs(y - point[1]) < 18 and
-        re.match(r"^\W*(?:om\s+)?(yes|play|sure|ok|of course|let.s play)\b", line)
-        for _, y, line in lines)
+def challenge_choice(point, lines):
+    """Identify the selected row from the glove and aligned choice positions."""
+    if point is None:
+        return None
+    x, y = point
+    rows = sorted({ly for lx, ly, _ in lines
+                   if x - 12 <= lx <= x + 65 or
+                   (x - 80 <= lx <= x + 65 and abs(ly - y) < 18)})
+    selected = [row for row in rows if abs(row - y) < 18]
+    if len(selected) != 1:
+        return None
+    row = selected[0]
+    above = any(28 <= row - other <= 60 for other in rows)
+    below = any(28 <= other - row <= 60 for other in rows)
+    if above == below:
+        return None
+    return 1 if above else 0
 
 
 def dialogue_panels(frame):
@@ -381,11 +393,12 @@ class TripleTriad(game_automation):
             print(f"Stopped | Cards gained {self.gained} | Cards lost {self.lost}", flush=True)
             log, self.session_log = self.session_log, None
             if log:
-                print(f"Debug log saved to {log}", flush=True)
+                print(f"Debug log saved to {os.path.relpath(log, Path(__file__).resolve().parent.parent)}", flush=True)
                 for opponent in self.session_profiles:
                     try:
+                        name = opponent_names().get(str(opponent), opponent)
                         added = update_profile(log, opponent)
-                        print(f"{opponent} profile updated with {added} hands", flush=True)
+                        print(f"{name} profile updated with {added} hands", flush=True)
                     except (OSError, ValueError, KeyError) as exc:
                         print(f"Profile update failed: {exc}", flush=True)
 
@@ -457,9 +470,10 @@ class TripleTriad(game_automation):
 
     def challenge(self):
         field = self.screen()
-        initial = " ".join(line for _, _, line in panel_lines(field))
+        initial_panel = panel_lines(field)
+        initial = " ".join(line for _, _, line in initial_panel)
         check("some cards together" not in initial, "Cannot verify previous rule offer on resume")
-        if (mixing_offer(initial) or
+        if ((initial_panel and challenge_choice(cursor(field), initial_panel) is not None) or mixing_offer(initial) or
                 ("trade" in initial and "quit" in initial) or "wanna play" in initial
                 or "challenge me at cards" in initial or "caraway" in initial):
             field = None
@@ -515,12 +529,15 @@ class TripleTriad(game_automation):
             if not set(text.split()) - initial_lines:
                 continue
             # Introductory pages may contain no card-related words at all.
-            # Require a visible affirmative cursor for a choice, even if OCR
-            # saw the options before the glove appeared.
+            # Challenge choices have two rows, with acceptance on top.
             if point:
-                if not affirmative(point, lines):
+                choice = challenge_choice(point, lines)
+                if choice is None or not stable:
                     continue
-                if not stable and (current == last_sent or not re.search(r"\bcards?\b", text)):
+                if choice == 1:
+                    self.event("challenge_cursor", action="select top option")
+                    self.tap(Key.up, wait=0.12)
+                    previous = None
                     continue
             elif (not stable or len(re.findall(r"[a-z]{2,}", text)) < 2 or
                   any(re.fullmatch(r"\W*(yes|no|ok|play|sure|cancel)\W*", line)
