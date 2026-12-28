@@ -6,8 +6,10 @@ The DLL-relative pointer is specific to the user's tested game build.
 
 Observed on Steam Remastered, 32-bit pointers. Offsets below are hexadecimal.
 [DLL+18961A8]+8F38 holds 110 bytes indexed by card ID. Low seven bits for
-IDs 0-76 and F0 for owned IDs 77-109 reproduced totals 87/12/7/3. Two
-post-trade quantities changed from 81 to 82. Rare location codes are opaque.
+IDs 0-76 and F0 for owned IDs 77-109 reproduced totals 87/12/7/3.
+[DLL+1896504]+7A8 holds CARDGAME arguments. At +7AD the Deck ID matched
+all five selected rare cards' temporary location bytes for Zell (40)
+and the Balamb Garden library entrance player (50) in the same process.
 At +8ADC/+8ADD, 14 02 matched Sudden Death + Plus / Diff, 14 03 matched
 Direct. The mask cleared in inventory. Other masks and restart stability
 still need live verification. These fields alone cannot identify a turn.
@@ -26,6 +28,9 @@ from contextlib import contextmanager
 PROCESS = "FFVIII.exe"
 MODULE = "FFVIII_EFIGS.dll"
 POINTER_RVA = 0x018965CC
+# CARDGAME script arguments. These persist after leaving the match.
+CARDGAME_RVA = 0x01896504
+CARDGAME_OFFSET = 0x7A8
 BOARD_OFFSET = 0x40
 SAVE_RVA = 0x018961A8
 INVENTORY_OFFSET = 0x8F38
@@ -285,9 +290,11 @@ def read_game_state(pid=None):
             if not save or not match:
                 raise RuntimeError("Game pointers unavailable")
             hand = read(match + PLAYER_OFFSET, 4 * HAND_STRIDE + 1)
+            script = int.from_bytes(read(module + CARDGAME_RVA, width), "little")
+            args = read(script + CARDGAME_OFFSET, 10) if script else None
             return (save, match, read(save + INVENTORY_OFFSET, 110),
                     read(save + RULES_OFFSET, 2), hand[::HAND_STRIDE],
-                    read(match + BOARD_OFFSET, BOARD_SIZE))
+                    read(match + BOARD_OFFSET, BOARD_SIZE), args)
 
         for _ in range(5):
             sample = snapshot()
@@ -297,12 +304,17 @@ def read_game_state(pid=None):
         else:
             raise RuntimeError("Game state changed during read")
 
-    save, match, cards, (mask, trade), hand, raw = sample
+    save, match, cards, (mask, trade), hand, raw, args = sample
+    opponent = None
+    if args and int.from_bytes(args[:4], "little") == mask and args[4] == trade:
+        opponent = dict(deck_id=args[5], strategy=args[6], search=args[7],
+                        level_mask=args[8], rare_chance=args[9])
     board = decode_board(raw)
     played = {cell["hand_slot"] for row in board for cell in row if cell["occupied"]}
     return {
         "pid": pid, "module_base": module, "board_base": match + BOARD_OFFSET,
         "inventory_base": save + INVENTORY_OFFSET, "board": board,
+        "opponent_parameters": opponent,
         "inventory": [
             {"card_id": i, "name": CARD_NAMES[i], "raw": value,
              "quantity": value & 127 if i < 77 else int(value == 0xF0)}

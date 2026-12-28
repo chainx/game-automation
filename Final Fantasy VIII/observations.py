@@ -1,13 +1,13 @@
-import csv
 import json
 from collections import Counter
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from board_reader import CARD_NAMES
+from prob_excel import read_profile, write_book
 
 
-def opening_hands(events, outstanding=None, owned_rare=None):
+def opening_hands(events, outstanding=None, owned_rare=None, rows=None):
     """Count each opening hand once. Ignore Sudden Death redeals."""
     if outstanding is None:
         outstanding = Counter()
@@ -38,40 +38,48 @@ def opening_hands(events, outstanding=None, owned_rare=None):
                 for name in owned_rare:
                     native.pop(name, None)
                 if native:
+                    if rows is not None:
+                        source = "Trade screen" if offered else (
+                            "Full trade" if len(taken) == 5 else "Board")
+                        for card in native.elements():
+                            rows.append((str(event["match"]), event["time"], card,
+                                         CARD_NAMES.index(card)//11 + 1, source, event["outcome"]))
                     yield native
             outstanding -= Counter(taken)
             outstanding.update(event["lost"])
 
 
-def update_profile(path, log):
-    copies, seen = Counter(), Counter()
-    outstanding = Counter()
-    owned_rare = set()
-    hands = 0
-    if path.exists():
-        with path.open(encoding="utf-8-sig", newline="") as stream:
-            for row in csv.DictReader(stream):
-                copies[row["card"]] = int(row["copies"])
-                seen[row["card"]] = int(row["hands_containing"])
-                hands = int(row["total_hands"])
-                outstanding[row["card"]] = int(row.get("outstanding", 0))
-                if row.get("player_rare") == "1":
-                    owned_rare.add(row["card"])
-    previous = hands
+def update_profile(path, log, opponent=None):
+    workbook = path.with_suffix(".xlsx")
+    pending = path.with_suffix(".pending.xlsx")
+    rows, lost, owned_rare, mask = read_profile(pending if pending.exists() else workbook)
+    recorded = {row[0] for row in rows}
+    outstanding = Counter(lost)
+
+    def events(stream):
+        nonlocal mask
+        active = opponent is None
+        for line in stream:
+            event = json.loads(line)
+            if event["event"] == "rules":
+                active = opponent is None or event.get("opponent") == opponent
+                if active and event.get("parameters"):
+                    mask = event["parameters"]["level_mask"] & 127 or 1
+            if active and str(event.get("match")) not in recorded:
+                yield event
+
     with log.open(encoding="utf8") as stream:
-        for hand in opening_hands((json.loads(line) for line in stream), outstanding, owned_rare):
-            copies.update(hand)
-            seen.update(hand.keys())
-            hands += 1
-    total = copies.total()
+        added = sum(1 for _ in opening_hands(events(stream), outstanding, owned_rare, rows))
     path.parent.mkdir(exist_ok=True)
-    with NamedTemporaryFile("w", dir=path.parent, newline="", encoding="utf8",
-                            delete=False) as stream:
-        writer = csv.writer(stream)
-        writer.writerow("card level copies total_slots slot_percent hands_containing total_hands outstanding player_rare".split())
-        for i, name in enumerate(CARD_NAMES):
-            percent = round(100 * copies[name] / total, 3) if total else 0
-            writer.writerow([name, i // 11 + 1, copies[name], total, percent, seen[name], hands,
-                             outstanding[name], int(name in owned_rare)])
-    Path(stream.name).replace(path)
-    return hands - previous
+    with NamedTemporaryFile(dir=path.parent, suffix=".xlsx", delete=False) as tmp:
+        temp_book = Path(tmp.name)
+    try:
+        write_book(temp_book, opponent or path.stem, rows, outstanding, owned_rare, mask)
+        temp_book.replace(pending)
+    finally:
+        temp_book.unlink(missing_ok=True)
+    try:
+        pending.replace(workbook)
+    except PermissionError:
+        print(f"Workbook open. Latest observations saved to {pending}", flush=True)
+    return added

@@ -8,6 +8,13 @@ from automation import verified_hand_row
 from strategy import simulate
 
 
+class NoticeTests(unittest.TestCase):
+    def test_extra_ocr_punctuation(self):
+        self.assertTrue(bot.reward_notice("Death Claw card) acquired |"))
+        self.assertTrue(bot.reward_notice("Ifrit card lost"))
+        self.assertIsNone(bot.reward_notice("Select 2 card(s) you want"))
+
+
 class PlusRegressionTests(unittest.TestCase):
     def test_quistis_combo_reaches_zell_through_trauma(self):
         rules = dict(plus=True, same=False, same_wall=False, elemental=False)

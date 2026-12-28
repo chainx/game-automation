@@ -4,7 +4,6 @@ from collections import Counter
 import ctypes
 import json
 import logging
-from logging.handlers import RotatingFileHandler
 from ctypes import wintypes
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -40,13 +39,15 @@ LOG.addHandler(logging.NullHandler())
 
 
 def configure_logging(enabled):
+    LOG.handlers.clear()
+    LOG.addHandler(logging.NullHandler())
+    LOG.setLevel(logging.INFO)
     if enabled:
-        path = Path(__file__).with_name("triad.jsonl")
-        handler = RotatingFileHandler(path, maxBytes=5_000_000, backupCount=3, encoding="utf8")
-        LOG.addHandler(handler)
         LOG.addHandler(logging.StreamHandler(sys.stdout))
-        LOG.setLevel(logging.INFO)
-    LOG.disabled = not enabled
+
+
+def reward_notice(text):
+    return re.search(r"(.+)card\W+(acquired|lost)", text, re.I)
 
 
 user32 = ctypes.windll.user32
@@ -235,10 +236,13 @@ def validate_board(state, rematch=False):
 
 
 class TripleTriad(game_automation):
-    def __init__(self, opponent=None):
+    def __init__(self, opponent=None, mode="auto"):
         super().__init__()
         self.opponent = opponent
-        self.distribution = load_distribution(opponent) if opponent else None
+        self.mode = mode
+        self.override = opponent
+        self.session_profiles = set()
+        self.distribution = None
         self.unrecovered = Counter()
         self.f10_down = False
         self.stage = "idle"
@@ -277,9 +281,10 @@ class TripleTriad(game_automation):
                 if LOG.isEnabledFor(logging.INFO):
                     directory = Path(__file__).with_name("debug_logs")
                     directory.mkdir(exist_ok=True)
-                    self.session_log = directory / f"session_{time.time_ns()}.jsonl"
+                    self.session_log = directory / f"triple_triad_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{time.time_ns() % 1000000000:09d}.jsonl"
                 self.gained = self.lost = 0
                 self.unrecovered.clear()
+                self.session_profiles.clear()
                 self.session_active = True
                 print("Starting", flush=True)
                 self.execute_script = True
@@ -295,11 +300,10 @@ class TripleTriad(game_automation):
             log, self.session_log = self.session_log, None
             if log:
                 print(f"Debug log saved to {log}", flush=True)
-                if self.opponent:
+                for opponent in self.session_profiles:
                     try:
-                        added = update_profile(profile_path(self.opponent), log)
-                        self.distribution = load_distribution(self.opponent)
-                        print(f"{self.opponent} profile updated with {added} hands", flush=True)
+                        added = update_profile(profile_path(opponent), log, opponent)
+                        print(f"{opponent} profile updated with {added} hands", flush=True)
                     except (OSError, ValueError, KeyError) as exc:
                         print(f"Profile update failed: {exc}", flush=True)
 
@@ -368,7 +372,7 @@ class TripleTriad(game_automation):
     def challenge(self):
         field = self.screen()
         initial = " ".join(line for _, _, line in panel_lines(field))
-        if ("trade" in initial and "quit" in initial) or "wanna play" in initial:
+        if ("trade" in initial and "quit" in initial) or "wanna play" in initial or "challenge me at cards" in initial:
             field = None
         else:
             self.tap(CHALLENGE)
@@ -514,8 +518,10 @@ class TripleTriad(game_automation):
 
     def play(self, state, rematch):
         start = time.monotonic()
-        entry, pos = choose_move(state, self.event if LOG.isEnabledFor(logging.INFO) else None,
-                                 self.distribution)
+        # Sudden Death redistributes both hands, including our own high-level cards.
+        decision = dict(state, opponent_parameters=None) if rematch else state
+        entry, pos = choose_move(decision, self.event if LOG.isEnabledFor(logging.INFO) else None,
+                                 None if rematch else self.distribution)
         self.event("move", board=layout(state), hand=state["player_hand"],
                    card=entry["name"], position=pos, seconds=round(time.monotonic() - start, 3))
         remaining = [card["slot"] for card in state["player_hand"] if not card["played"]]
@@ -735,7 +741,10 @@ class TripleTriad(game_automation):
                 return
             strip = frame[:132, 230:730]
             text = pytesseract.image_to_string(strip, config="--psm 11").lower()
-            popup = re.search(r"(.+)card\s+(acquired|lost)", text)
+            popup = reward_notice(text)
+            if not popup and trade_layout(frame):
+                text = pytesseract.image_to_string(frame[66:119, 295:670], config="--psm 7").lower()
+                popup = reward_notice(text)
             if popup:
                 notice = popup.group(0).strip()
                 self.event("notice", text=notice)
@@ -864,7 +873,20 @@ class TripleTriad(game_automation):
         try:
             self.pid = WindowsMemory().find_pid()
             state, field = self.challenge()
-            self.event("rules", rules=state["rules"], trade=state["trade_rule"], opponent=self.opponent)
+            params = state["opponent_parameters"]
+            self.opponent = self.override
+            if params and not self.override:
+                key = (params["deck_id"], params["level_mask"], params["strategy"], params["search"])
+                self.opponent = {(40, 43, 2, 2): "Zell", (50, 29, 4, 1): "Library Entrance"}.get(
+                    key, "deck_" + "_".join(map(str, key)))
+            mask = (params["level_mask"] & 127 or 1) if params else None
+            self.distribution = load_distribution(self.opponent, self.mode, mask)
+            self.event("distribution", mode=self.distribution["selected"],
+                       inferred=self.distribution["inferred"], samples=self.distribution["samples"])
+            if self.opponent:
+                self.session_profiles.add(self.opponent)
+            self.event("rules", rules=state["rules"], trade=state["trade_rule"],
+                       opponent=self.opponent, parameters=params)
             self.stage = "deck"
             expected = self.deck(state)
             self.stage = "match"
@@ -885,16 +907,16 @@ class TripleTriad(game_automation):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--log", action=argparse.BooleanOptionalAction, default=True,
-                        help="Write detailed match diagnostics to triad.jsonl")
+                        help="Print detailed diagnostics in the terminal. Both modes save session logs and profiles.")
     parser.add_argument("--opponent", help="Opponent profile in distributions, e.g. Zell")
+    parser.add_argument("--distribution", choices=("auto", "uniform", "normal", "empirical"),
+                        default="auto", help="Ordinary card model (default: infer from the workbook)")
     args = parser.parse_args()
     try:
-        bot = TripleTriad(args.opponent)
+        bot = TripleTriad(args.opponent, args.distribution)
     except (ValueError, KeyError, OSError, TypeError) as exc:
         parser.error(str(exc))
     configure_logging(args.log)
-    if args.opponent and bot.distribution:
-        print("Using opponent distribution for", args.opponent, flush=True)
     print("Ready. F10 beside an NPC to start or stop.", flush=True)
     with Listener(on_press=bot.on_press, on_release=bot.on_release):
         bot.run_script(listen=False)

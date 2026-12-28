@@ -1,9 +1,9 @@
 """Triple Triad decisions using public information and the player's cards."""
 
-import csv
 from functools import lru_cache
 from pathlib import Path
-from board_reader import CARD_NAMES
+from prob_model import fit_model
+from prob_excel import read_profile
 from cards import CARDS
 from refinement import reward_value
 
@@ -74,27 +74,20 @@ def simulate(board, pos, card, owner, rules, elements):
 def profile_path(opponent):
     directory = Path(__file__).with_name("distributions")
     profiles = {p.stem.removesuffix("_distribution").casefold(): p
-                for p in directory.glob("*_distribution.csv")}
+                for p in directory.glob("*_distribution.xlsx")}
     key = "_".join(opponent.casefold().split())
     if not key or any(c in key for c in '/\\:*?"<>|'):
         raise ValueError("Invalid opponent name")
-    return profiles.get(key, directory / f"{key}_distribution.csv")
+    return profiles.get(key, directory / f"{key}_distribution.xlsx")
 
 
-def load_distribution(opponent):
-    path = profile_path(opponent)
-    if not path.exists():
-        return None
-    ids = {name.casefold(): i for i, name in enumerate(CARD_NAMES)}
-    counts = {}
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        for row in csv.DictReader(stream):
-            card = ids[row["card"].strip().casefold()]
-            count = int(row["copies"])
-            if card in counts or count < 0:
-                raise ValueError(f"Duplicate or negative count for {CARD_NAMES[card]}")
-            counts[card] = count
-    return counts if any(counts.values()) else None
+def load_distribution(opponent, mode="auto", mask=None):
+    path = profile_path(opponent) if opponent else None
+    rows, stored_mask = [], None
+    if path:
+        pending = path.with_suffix(".pending.xlsx")
+        rows, _, _, stored_mask = read_profile(pending if pending.exists() else path)
+    return fit_model(rows, mask or stored_mask, mode)
 
 
 def choose_move(state, diagnostics=None, distribution=None):
@@ -113,15 +106,20 @@ def choose_move(state, diagnostics=None, distribution=None):
     own = {c["card_id"] for c in state["player_hand"]}
     played_rare = {c["card_id"] for c in cells
                    if c["occupied"] and c["card_id"] >= 77}
-    possible = [i for i in range(len(CARDS))
-                if i < 77 or (not quantities[i] and i not in own and i not in played_rare)]
+    params = state.get("opponent_parameters")
+    mask = (params["level_mask"] & 127 or 1) if params else 127
+    possible = [i for i in range(77) if mask & (1 << (i // 11))]
+    possible.extend(i for i in range(77, len(CARDS))
+                    if not quantities[i] and i not in own and i not in played_rare
+                    and (not params or (params["deck_id"] and params["rare_chance"]
+                         and state["inventory"][i]["raw"] == params["deck_id"])))
     # Most NPC cards are repeatable. Keep unseen uniques as lower-probability
     # threats instead of assuming a third of the NPC deck is rare.
     weights = {i: 1 if i < 77 else 0.1 for i in possible}
     if distribution:
-        # Add a small prior so even unseen Plus threats remain possible.
-        weights = {i: distribution.get(i, 0) + 0.25 * prior
-                   for i, prior in weights.items()}
+        for i in possible:
+            if i < 77:
+                weights[i] = distribution["weights"].get(i, 1)
     enemy_count = (board.count(None) + 1) - len(hand)
 
     def score(layout, remaining):
