@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 *.pyo
 .venv/
+Final Fantasy VIII/triad.jsonl*
+Final Fantasy VIII/debug_logs/

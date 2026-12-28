@@ -1,0 +1,252 @@
+"""Triple Triad decisions using public information and the player's cards."""
+
+import csv
+from functools import lru_cache
+from pathlib import Path
+from board_reader import CARD_NAMES
+from cards import CARDS
+from refinement import reward_value
+
+
+@lru_cache(maxsize=9)
+def neighbours(pos):
+    row, col = divmod(pos, 3)
+    return (pos - 3 if row else None, pos + 1 if col < 2 else None,
+            pos + 3 if row < 2 else None, pos - 1 if col else None)
+
+
+def _captures(board, pos, card, owner, rules, elements):
+    element = elements[pos]
+    modifier = 0
+    if rules["elemental"] and element:
+        modifier = 1 if element == CARDS[card][4] else -1
+    same = []
+    sums = {}
+    normal = set()
+    for side, other in enumerate(neighbours(pos)):
+        attack = CARDS[card][side]
+        if other is None:
+            if rules["same_wall"] and attack == 10:
+                same.append(None)
+        elif board[other]:
+            target, colour, bonus = board[other]
+            defence = CARDS[target][side ^ 2]
+            if attack == defence:
+                same.append(other)
+            sums.setdefault(attack + defence, []).append(other)
+            if colour != owner and attack + modifier > defence + bonus:
+                normal.add(other)
+
+    special = set()
+    if rules["same"] and len(same) >= 2:
+        special.update(i for i in same if i is not None)
+    if rules["plus"]:
+        for group in sums.values():
+            if len(group) >= 2:
+                special.update(group)
+    combo = tuple(i for i in special if board[i][1] != owner)
+    return modifier, normal.union(combo), combo
+
+
+def simulate(board, pos, card, owner, rules, elements):
+    """Each occupied cell is (card ID, current owner, elemental modifier)."""
+    modifier, flips, special = _captures(board, pos, card, owner, rules, elements)
+    result = board.copy()
+    result[pos] = (card, owner, modifier)
+    # When a special capture triggers a combo, simultaneous normal captures
+    # can also propagate it (Quistis capturing Trauma alongside Odin).
+    combo = list(flips) if special else []
+    for i in flips:
+        result[i] = (board[i][0], owner, board[i][2])
+    while combo:
+        source = combo.pop()
+        attacker, _, bonus = result[source]
+        for side, other in enumerate(neighbours(source)):
+            if other is None or not result[other] or result[other][1] == owner:
+                continue
+            target, _, defence_bonus = result[other]
+            if CARDS[attacker][side] + bonus > CARDS[target][side ^ 2] + defence_bonus:
+                result[other] = (target, owner, defence_bonus)
+                combo.append(other)
+    return result
+
+
+def profile_path(opponent):
+    directory = Path(__file__).with_name("distributions")
+    profiles = {p.stem.removesuffix("_distribution").casefold(): p
+                for p in directory.glob("*_distribution.csv")}
+    key = "_".join(opponent.casefold().split())
+    if not key or any(c in key for c in '/\\:*?"<>|'):
+        raise ValueError("Invalid opponent name")
+    return profiles.get(key, directory / f"{key}_distribution.csv")
+
+
+def load_distribution(opponent):
+    path = profile_path(opponent)
+    if not path.exists():
+        return None
+    ids = {name.casefold(): i for i, name in enumerate(CARD_NAMES)}
+    counts = {}
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream):
+            card = ids[row["card"].strip().casefold()]
+            count = int(row["copies"])
+            if card in counts or count < 0:
+                raise ValueError(f"Duplicate or negative count for {CARD_NAMES[card]}")
+            counts[card] = count
+    return counts if any(counts.values()) else None
+
+
+def choose_move(state, diagnostics=None, distribution=None):
+    cells = [cell for row in state["board"] for cell in row]
+    board = [(c["card_id"], c["owner_id"], c["modifier"]) if c["occupied"] else None
+             for c in cells]
+    elements = [c["board_element_id"] for c in cells]
+    rules = state["rules"]
+    trade = state["trade_rule"]
+    quantities = [c["quantity"] for c in state["inventory"]]
+    hand = [c for c in state["player_hand"] if not c["played"]]
+    if not hand or None not in board:
+        raise RuntimeError("No legal move")
+    # Consider every card whose identity could still be in the hidden hand.
+    # Skipping card IDs can miss Plus combinations made by specific values.
+    own = {c["card_id"] for c in state["player_hand"]}
+    played_rare = {c["card_id"] for c in cells
+                   if c["occupied"] and c["card_id"] >= 77}
+    possible = [i for i in range(len(CARDS))
+                if i < 77 or (not quantities[i] and i not in own and i not in played_rare)]
+    # Most NPC cards are repeatable. Keep unseen uniques as lower-probability
+    # threats instead of assuming a third of the NPC deck is rare.
+    weights = {i: 1 if i < 77 else 0.1 for i in possible}
+    if distribution:
+        # Add a small prior so even unseen Plus threats remain possible.
+        weights = {i: distribution.get(i, 0) + 0.25 * prior
+                   for i, prior in weights.items()}
+    enemy_count = (board.count(None) + 1) - len(hand)
+
+    def score(layout, remaining):
+        blue = remaining
+        value = 0
+        for i, cell in enumerate(layout):
+            if not cell or cell[1] != 1:
+                continue
+            blue += 1
+            if rules["plus"] and i in (0, 2, 6, 8) and None in layout:
+                value += 3
+            if trade == "Direct":
+                if cells[i]["hand_slot"] in range(5):
+                    value += reward_value(cell[0], quantities[cell[0]]) / 45
+                elif cell[0] >= 77:
+                    value += 12
+            # Favor cards with strong exposed edges and leave space to make
+            # captures during the next turn.
+            for side, other in enumerate(neighbours(i)):
+                if other is not None and layout[other] is None:
+                    value += (CARDS[cell[0]][side] + cell[2] - 6) * 0.35
+        if None not in layout:
+            # A bigger Diff payout should rarely justify risking a loss.
+            margin = (blue - 5) if trade == "Diff" else 0
+            if blue > 5:
+                return 100 + value + margin
+            if blue == 5:
+                return value - (5 if rules["sudden_death"] else 0)
+            return -160 + value + margin
+        return 10 * (blue - 5) + value
+
+    def aggregate(values, count):
+        # Expected worst reply among count independent draws. For example,
+        # a 10% Plus threat occurs in ~41% of five-card hands.
+        total = sum(weight for _, weight in values)
+        left = total
+        probability = 1.0
+        result = 0.0
+        for value, weight in sorted(values):
+            left -= weight
+            following = (max(0, left) / total) ** count
+            result += value * (probability - following)
+            probability = following
+        return result
+
+    group_cache = {}
+
+    def final_groups(pos, layout):
+        # On the last square only immediate flips and combo starters matter.
+        # The rest of the board affects combo propagation, handled by simulate.
+        edges = tuple((CARDS[layout[i][0]][side ^ 2], *layout[i][1:])
+                      for side, i in enumerate(neighbours(pos)) if i is not None)
+        if (pos, edges) in group_cache:
+            return group_cache[pos, edges]
+        groups = {}
+        for card in possible:
+            _, flips, combo = _captures(layout, pos, card, 0, rules, elements)
+            key = frozenset(flips), combo
+            groups.setdefault(key, []).append(card)
+        group_cache[pos, edges] = [
+            (cards[0], sum(weights[c] for c in cards), set(cards))
+            for cards in groups.values()]
+        return group_cache[pos, edges]
+
+    def final_reply(layout, previous, remaining):
+        pos = layout.index(None)
+        values = []
+        for card, weight, members in final_groups(pos, layout):
+            if previous >= 77 and previous in members:
+                weight -= weights[previous]
+            if weight:
+                final = simulate(layout, pos, card, 0, rules, elements)
+                values.append((score(final, remaining), weight))
+        return aggregate(values, enemy_count - 1)
+
+    def evaluate(move, lookahead=False):
+        entry, pos = move
+        after = simulate(board, pos, entry["card_id"], 1, rules, elements)
+        rest = [c["card_id"] for c in hand if c["slot"] != entry["slot"]]
+        remaining = len(rest)
+        now = score(after, remaining)
+        if None not in after:
+            return now
+        replies = []
+        terminal = after.count(None) <= 3
+        for hypothetical in possible:
+            enemy_moves = [simulate(after, j, hypothetical, 0, rules, elements)
+                           for j, cell in enumerate(after) if cell is None]
+            if lookahead and rest and len(enemy_moves) > 1:
+                if not terminal and (after.count(None) == 8 or
+                                     not (rules["plus"] or rules["same"])):
+                    enemy_moves.sort(key=lambda layout: score(layout, remaining))
+                    enemy_moves = enemy_moves[:2]
+                outcomes = []
+                for defence in enemy_moves:
+                    next_moves = [simulate(defence, j, card, 1, rules, elements)
+                                  for card in rest for j, cell in enumerate(defence) if cell is None]
+                    if defence.count(None) == 2:
+                        # One further opponent placement will end this game.
+                        outcomes.append(max(final_reply(layout, hypothetical, remaining - 1)
+                                            for layout in next_moves))
+                    else:
+                        best = max(score(layout, remaining - 1) for layout in next_moves)
+                        outcomes.append(best if terminal else
+                                        0.25 * score(defence, remaining) + 0.75 * best)
+                reply = min(outcomes)
+            else:
+                reply = min(score(layout, remaining) for layout in enemy_moves)
+            replies.append((reply, weights[hypothetical]))
+        expected = aggregate(replies, enemy_count)
+        return expected if terminal else 0.15 * now + 0.85 * expected
+
+    moves = [(entry, i) for entry in hand for i, cell in enumerate(board) if cell is None]
+    if len(moves) > 15:
+        ranked = sorted(((evaluate(move), move) for move in moves),
+                        key=lambda item: item[0], reverse=True)
+        if diagnostics:
+            diagnostics("candidate_screening", candidates=[
+                dict(card=move[0]["name"], position=move[1], score=round(value, 3))
+                for value, move in ranked])
+        moves = [move for _, move in ranked[:8]]
+    ranked = sorted(((evaluate(move, lookahead=True), move) for move in moves),
+                    key=lambda item: item[0], reverse=True)
+    if diagnostics:
+        diagnostics("candidate_scores", candidates=[
+            dict(card=move[0]["name"], position=move[1], score=round(value, 3))
+            for value, move in ranked], enemy_cards_considered=len(possible))
+    return ranked[0][1]

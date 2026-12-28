@@ -1,0 +1,900 @@
+"""Run beside an NPC. F10 starts or stops. English UI, default keyboard controls."""
+import argparse
+from collections import Counter
+import ctypes
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+from ctypes import wintypes
+from difflib import SequenceMatcher
+from pathlib import Path
+import re
+import sys
+import time
+import traceback
+
+import cv2
+import numpy as np
+import dxcam
+from functools import lru_cache
+import pytesseract
+from pynput.keyboard import Key, Listener
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from game_automation import game_automation
+from board_reader import (CARD_NAMES, WindowsMemory, read_game_state,
+                          read_rematch_hand, read_revealed_trade_cards)
+from strategy import choose_move, load_distribution, profile_path, reward_value, simulate
+from observations import update_profile
+
+CHALLENGE = "b"
+CONFIRM = "x"
+KEY_HOLD = 0.05
+KEY_GAP = 0.07
+LAST_CARD_GAP = 0.5
+MATCH_START_GAP = 1.8
+GAME_RESTART_DELAY = 2
+LOG = logging.getLogger("triad")
+LOG.propagate = False
+LOG.addHandler(logging.NullHandler())
+
+
+def configure_logging(enabled):
+    if enabled:
+        path = Path(__file__).with_name("triad.jsonl")
+        handler = RotatingFileHandler(path, maxBytes=5_000_000, backupCount=3, encoding="utf8")
+        LOG.addHandler(handler)
+        LOG.addHandler(logging.StreamHandler(sys.stdout))
+        LOG.setLevel(logging.INFO)
+    LOG.disabled = not enabled
+
+
+user32 = ctypes.windll.user32
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+
+
+def check(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+@lru_cache(maxsize=1)
+def camera():
+    return dxcam.create(output_color="RGB")
+
+
+def cursor(frame):
+    # Coordinates in the 960x720 game area, excluding black side bars.
+    mask = cv2.inRange(frame, (180, 180, 180), (255, 255, 255))
+    candidates = []
+    for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, h = cv2.boundingRect(contour)
+        if 42 <= w <= 64 and 22 <= h <= 42 and 1.35 < w / h < 2.35:
+            if 0.4 < cv2.contourArea(contour) / (w * h) < 0.83:
+                candidates.append((x + w, y + h // 3))
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def anchored_cursor(frame, anchors):
+    """Locate the glove at one of the calibrated cursor positions."""
+    candidates = set()
+    mask = cv2.inRange(frame, (180, 180, 180), (255, 255, 255))
+    for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, h = cv2.boundingRect(contour)
+        if not (49 <= w <= 58 and 27 <= h <= 34 and
+                0.48 <= cv2.contourArea(contour) / (w * h) <= 0.61):
+            continue
+        for index, (ax, ay) in enumerate(anchors):
+            if abs(x + w - ax) <= 10 and abs(y + h // 3 - ay) <= 12:
+                candidates.add(index)
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+LIST_ANCHORS = [(158, 168 + 39 * row) for row in range(11)]
+HAND_ANCHORS = [(736, 183 + 96 * row) for row in range(5)]
+GRID_ANCHORS = [(316 + 160 * col, 183 + 192 * row)
+                for row in range(3) for col in range(3)]
+
+
+def text_lines(frame):
+    data = pytesseract.image_to_data(frame, config="--psm 11", output_type=pytesseract.Output.DICT)
+    lines = {}
+    for i, word in enumerate(data["text"]):
+        if word.strip():
+            key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+            x = data["left"][i]
+            y = data["top"][i] + data["height"][i] // 2
+            lines.setdefault(key, (x, y, []))[2].append(word)
+    return [(x, y, " ".join(words).lower()) for x, y, words in lines.values()]
+
+
+def panel_lines(frame):
+    """OCR only the game's grey dialogue panels to avoid background artwork."""
+    hsv = cv2.cvtColor(frame, cv2.COLOR_RGB2HSV)
+    mask = cv2.inRange(hsv, (0, 0, 45), (180, 5, 120))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    lines = []
+    for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, h = cv2.boundingRect(contour)
+        if w >= 110 and h >= 40 and cv2.contourArea(contour) / (w * h) > 0.65:
+            crop = frame[y:y+h, x:x+w]
+            lines.extend((x + lx, y + ly, line) for lx, ly, line in text_lines(crop))
+    return lines
+
+
+def trade_layout(frame):
+    """The revealed hands have long horizontal borders at these heights."""
+    edges = cv2.Canny(frame, 60, 130)
+    borders = [np.any(edges[y-4:y+5, 80:878], axis=0).sum()
+               for y in (132, 331, 388, 587)]
+    return bool(sum(length > 620 for length in borders) >= 2)
+
+
+def reward_cursor(frame):
+    """The reward glove points into one of five horizontal card columns."""
+    candidates = set()
+    mask = cv2.inRange(frame, (180, 180, 180), (255, 255, 255))
+    for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, h = cv2.boundingRect(contour)
+        if not (49 <= w <= 58 and 27 <= h <= 34 and
+                0.48 <= cv2.contourArea(contour) / (w * h) <= 0.61):
+            continue
+        tip = x + w
+        if 55 <= tip < 855 and 100 <= y + h // 3 <= 350:
+            candidates.add((tip - 55) // 160)
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def selected_rewards(frame, confirmed=None):
+    """Read the red/blue ownership background at the bottom-left of each card."""
+    selected = set()
+    for slot in range(5):
+        # Artwork can cover any single sample (e.g. Vysage's hand).
+        # Count pixels matching the ownership gradient across the exposed card.
+        bottom = 266 if confirmed is not None else 323
+        patch = frame[141:bottom, 89 + 160 * slot:232 + 160 * slot].astype(int)
+        red, green, blue = patch.transpose(2, 0, 1)
+        # Blue and red backgrounds use the same RGB components, permuted.
+        red_pixels = ((red - blue > 25) & (blue - green >= 8) &
+                      (blue - green <= 24) & (red - blue <= 85)).sum()
+        blue_pixels = ((blue - green > 25) & (green - red >= 8) &
+                       (green - red <= 24) & (blue - green <= 85)).sum()
+        if max(red_pixels, blue_pixels) < 100 or abs(red_pixels - blue_pixels) < 100:
+            check(confirmed is not None, f"Reward card color is unclear at slot {slot}"
+                  f" (red={red_pixels}, blue={blue_pixels})")
+            if slot in confirmed:
+                selected.add(slot)
+        elif blue_pixels > red_pixels:
+            selected.add(slot)
+    return selected
+
+
+def clean(name):
+    return re.sub("[^a-z]", "", name.lower())
+
+
+def verified_hand_row(live, entry, row):
+    occupants = [card for card in live if card["row"] == row]
+    return (len(occupants) == 1 and occupants[0]["slot"] == entry["slot"]
+            and occupants[0]["card_id"] == entry["card_id"])
+
+
+def cells_of(state):
+    return [cell for row in state["board"] for cell in row]
+
+
+def layout(state):
+    return [(c["card_id"], c["owner_id"], c["modifier"]) if c["occupied"] else None
+            for c in cells_of(state)]
+
+
+def signature(state):
+    return (state["rules_mask"], state["trade_id"],
+            tuple((c["occupied"], c["hand_slot"], c["card_id"], c["owner_id"],
+                   c["modifier"], c["board_element_id"]) for c in cells_of(state)))
+
+
+def after_reply(predicted, state):
+    """Rebuild the NPC's last move from its newly occupied square, including combos."""
+    cells = cells_of(state)
+    added = [i for i, c in enumerate(cells) if c["occupied"] and predicted[i] is None]
+    if not added:
+        return predicted
+    check(len(added) == 1, "Multiple unexpected placements")
+    pos = added[0]
+    return simulate(predicted, pos, cells[pos]["card_id"], 0, state["rules"],
+                    [c["board_element_id"] for c in cells])
+
+
+def sure_prompt(frame):
+    if anchored_cursor(frame, [(448, 366)]) != 0:
+        return False
+    text = pytesseract.image_to_string(frame[280:445, 375:588], config="--psm 6")
+    return "sure" in text.lower()
+
+
+def validate_board(state, rematch=False):
+    check(state["trade_rule"] and not state["rules"]["unknown"], "Unsupported rules")
+    used = set()
+    for row in state["board"]:
+        for cell in row:
+            check(cell["occupied"] is not None, "Board in transition")
+            if not cell["occupied"]:
+                continue
+            slot = cell["hand_slot"]
+            check(slot in range(10) and slot not in used and cell["owner_id"] in (0, 1)
+                  and cell["card_id"] < 110, "Invalid board record")
+            used.add(slot)
+            if slot >= 5 and not rematch:
+                check(state["player_hand"][slot - 5]["card_id"] == cell["card_id"],
+                      "Player hand disagrees with board")
+    check(all(c["name"] for c in state["player_hand"]), "Incomplete hand")
+
+
+class TripleTriad(game_automation):
+    def __init__(self, opponent=None):
+        super().__init__()
+        self.opponent = opponent
+        self.distribution = load_distribution(opponent) if opponent else None
+        self.unrecovered = Counter()
+        self.f10_down = False
+        self.stage = "idle"
+        self.match_id = None
+        self.report_cycles = False
+        self.gained = self.lost = 0
+        self.session_active = False
+        self.session_log = None
+
+    def event(self, event, **data):
+        if LOG.isEnabledFor(logging.INFO):
+            line = json.dumps(dict(time=time.strftime("%Y-%m-%d %H:%M:%S"),
+                                     timestamp_ms=time.time_ns() // 1_000_000,
+                                     match=self.match_id, stage=self.stage, event=event,
+                                     **data), default=str)
+            LOG.info(line)
+            if self.session_log:
+                with self.session_log.open("a", encoding="utf8") as stream:
+                    print(line, file=stream)
+
+    def read(self):
+        for attempt in range(4):
+            self.guard()
+            try:
+                return read_game_state(self.pid)
+            except RuntimeError as exc:
+                if str(exc) != "Game state changed during read" or attempt == 3:
+                    raise
+                self.event("retry", reason=str(exc))
+                time.sleep(0.05)
+
+    def on_press(self, key):
+        if key == self.execution_key and not self.f10_down:
+            self.f10_down = True
+            if not self.execute_script:
+                if LOG.isEnabledFor(logging.INFO):
+                    directory = Path(__file__).with_name("debug_logs")
+                    directory.mkdir(exist_ok=True)
+                    self.session_log = directory / f"session_{time.time_ns()}.jsonl"
+                self.gained = self.lost = 0
+                self.unrecovered.clear()
+                self.session_active = True
+                print("Starting", flush=True)
+                self.execute_script = True
+            else:
+                self.execute_script = False
+                self.report_stop()
+
+    def report_stop(self):
+        if self.session_active:
+            self.session_active = False
+            self.event("stop", gained=self.gained, lost=self.lost)
+            print(f"Stopped | Cards gained {self.gained} | Cards lost {self.lost}", flush=True)
+            log, self.session_log = self.session_log, None
+            if log:
+                print(f"Debug log saved to {log}", flush=True)
+                if self.opponent:
+                    try:
+                        added = update_profile(profile_path(self.opponent), log)
+                        self.distribution = load_distribution(self.opponent)
+                        print(f"{self.opponent} profile updated with {added} hands", flush=True)
+                    except (OSError, ValueError, KeyError) as exc:
+                        print(f"Profile update failed: {exc}", flush=True)
+
+    def on_release(self, key):
+        if key == self.execution_key:
+            self.f10_down = False
+
+    def guard(self):
+        check(self.execute_script, "F10 stop")
+        window = user32.GetForegroundWindow()
+        pid = ctypes.c_ulong()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        check(pid.value == self.pid, "FFVIII lost focus")
+        return window
+
+    def tap(self, key, wait=KEY_GAP):
+        self.guard()
+        self.event("input", key=str(key))
+        self.key_press(key, hold=KEY_HOLD, wait=wait)
+
+    def screen(self):
+        window = self.guard()
+        rect = wintypes.RECT()
+        origin = wintypes.POINT()
+        check(user32.GetClientRect(window, ctypes.byref(rect)) and
+              user32.ClientToScreen(window, ctypes.byref(origin)), "Missing game window")
+        height = min(rect.bottom, rect.right * 3 // 4)
+        width = height * 4 // 3
+        check(height >= 400, "Game window too small")
+        left = origin.x + (rect.right - width) // 2
+        top = origin.y + (rect.bottom - height) // 2
+        region = (left, top, left + width, top + height)
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            self.guard()
+            frame = camera().grab(region=region)
+            self.guard()
+            if frame is not None and frame[::16, ::16].max() > 30:
+                return cv2.resize(frame, (960, 720), interpolation=cv2.INTER_AREA)
+            time.sleep(0.04)
+        raise RuntimeError("No fresh FFVIII frame from DirectX")
+
+    def poll(self, probe, seconds):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            self.guard()
+            result = probe()
+            if result is not None and result is not False:
+                return result
+            time.sleep(0.04)
+        return None
+
+    def wait_for(self, probe, label, seconds=15):
+        self.event("waiting", condition=label, timeout=seconds)
+        result = self.poll(probe, seconds)
+        if result is None:
+            raise RuntimeError("Timed out waiting for " + label)
+        self.event("verified", condition=label, result=result)
+        return result
+
+    def menu(self):
+        frame = self.screen()
+        lines = panel_lines(frame)
+        return cursor(frame), lines, " ".join(line for _, _, line in lines)
+
+    def challenge(self):
+        field = self.screen()
+        initial = " ".join(line for _, _, line in panel_lines(field))
+        if ("trade" in initial and "quit" in initial) or "wanna play" in initial:
+            field = None
+        else:
+            self.tap(CHALLENGE)
+        deadline = time.monotonic() + 25
+        next_challenge = time.monotonic() + 2
+        retries = 0
+        while time.monotonic() < deadline:
+            time.sleep(0.12)
+            point, lines, text = self.menu()
+            if not text and field is not None and retries < 2 and time.monotonic() >= next_challenge:
+                frame = self.screen()
+                if cv2.absdiff(cv2.resize(field, (48, 36)), cv2.resize(frame, (48, 36))).mean() < 8:
+                    self.event("retry", reason="challenge still on field")
+                    self.tap(CHALLENGE)
+                    retries += 1
+                    next_challenge = time.monotonic() + 2
+                continue
+            if "trade" in text and "play" in text and "quit" in text:
+                if not point or not any("play" in line and abs(y - point[1]) < 18
+                                        for _, y, line in lines):
+                    continue
+                state = self.read()
+                trade = state["trade_rule"]
+                check(trade and trade.lower() in text and not state["rules"]["unknown"],
+                      "Trade prompt disagrees with memory")
+                if any(enabled != any(line.strip("- ") == rule.replace("_", " ")
+                                      for _, _, line in lines)
+                       for rule, enabled in state["rules"].items()):
+                    continue
+
+                self.tap(CONFIRM, wait=1.1)
+                if anchored_cursor(self.screen(), LIST_ANCHORS) is None:
+                    _, _, prompt = self.menu()
+                    if all(word in prompt for word in ("trade", "play", "quit")):
+                        self.event("retry", reason="Play prompt still open")
+                        continue
+                return state, field
+            if "trade" in text or "rules" in text or "quit" in text:
+                continue
+            if "card" in text or "play" in text or "challenge" in text:
+                check("mix" not in text and "spread" not in text, "Rule mixing prompt")
+                if point:
+                    if not any(abs(y - point[1]) < 25 and re.search(r"\b(yes|play|sure|ok)\b", line)
+                               for _, y, line in lines):
+                        continue
+
+                self.tap(CONFIRM, wait=1.2)
+        raise RuntimeError("Challenge prompt unavailable or rules mismatch")
+
+    def deck(self, state):
+        if state["rules"]["random"]:
+            return
+        owned = [item["card_id"] for item in state["inventory"] if item["quantity"]]
+        check(len(owned) >= 5, "Need five distinct available cards")
+        wanted = owned[-5:]
+        quantities = [item["quantity"] for item in state["inventory"]]
+        self.event("deck", cards=[CARD_NAMES[i] for i in wanted])
+
+        def page_ready(index):
+            frame = self.screen()
+            if anchored_cursor(frame, LIST_ANCHORS) is None:
+                return False
+            label = pytesseract.image_to_string(frame[145:180, 200:490], config="--psm 7")
+            return SequenceMatcher(None, clean(label), clean(CARD_NAMES[owned[11 * index]])).ratio() >= 0.85
+
+        self.wait_for(lambda: page_ready(0), "deck list")
+        current_page = 0
+        for index in reversed(range(len(owned) - 5, len(owned))):
+            target_page, row = divmod(index, 11)
+            if target_page != current_page:
+                for attempt in range(3):
+                    check(page_ready(current_page), "Deck page changed unexpectedly")
+                    self.tap(Key.left)
+                    if self.poll(lambda: page_ready(target_page), 0.65):
+                        current_page = target_page
+                        break
+                    self.event("retry", reason="page unchanged", page=current_page)
+                else:
+                    raise RuntimeError("Cannot reach deck page")
+            for attempt in range(4):
+                current = self.wait_for(lambda: anchored_cursor(self.screen(), LIST_ANCHORS),
+                                        "deck cursor")
+                if current == row:
+                    break
+                # The menu wraps across eleven rows even when the last rows are blank.
+                down = (row - current) % 11
+                keys = [Key.down] * down if down <= 5 else [Key.up] * (11 - down)
+                for key in keys:
+                    self.tap(key)
+            else:
+                check(anchored_cursor(self.screen(), LIST_ANCHORS) == row, "Target card unavailable")
+            card = owned[index]
+            quantities[card] -= 1
+
+            def selected():
+                actual = [item["quantity"] for item in self.read()["inventory"]]
+                if actual == quantities:
+                    return True
+                previous = quantities.copy()
+                previous[card] += 1
+                check(actual == previous, "Unexpected card selected")
+                return False
+
+            for attempt in range(3):
+                if attempt:
+                    if selected():
+                        break
+                    check(page_ready(current_page) and
+                          anchored_cursor(self.screen(), LIST_ANCHORS) == row,
+                          "Deck cursor changed after missed selection")
+                    if selected():
+                        break
+                    self.event("retry", reason="card not selected", card=card)
+                self.tap(CONFIRM, wait=LAST_CARD_GAP if index == len(owned) - 5 else KEY_GAP)
+                if self.poll(selected, 0.65):
+                    break
+            else:
+                raise RuntimeError("Deck quantity did not change")
+
+        self.wait_for(lambda: sure_prompt(self.screen()), "deck confirmation")
+        self.tap(CONFIRM, wait=MATCH_START_GAP)
+        if sure_prompt(self.screen()):
+            self.event("retry", reason="deck prompt still open")
+            self.tap(CONFIRM, wait=MATCH_START_GAP)
+        return wanted
+
+    def move_cursor(self, anchors, target, columns):
+        for _ in range(5):
+            current = self.wait_for(lambda: anchored_cursor(self.screen(), anchors), "cursor", 4)
+            self.event("cursor", current=current, target=target)
+            if current == target:
+                return
+            row, col = divmod(current, columns)
+            target_row, target_col = divmod(target, columns)
+            # Execute the complete route at the original input cadence.
+            # Verify the destination before confirmation and correct any
+            # movement ignored by a menu or card animation.
+            for _ in range(abs(target_col - col)):
+                self.tap(Key.right if col < target_col else Key.left)
+            for _ in range(abs(target_row - row)):
+                self.tap(Key.down if row < target_row else Key.up)
+        check(anchored_cursor(self.screen(), anchors) == target, "Cursor did not reach target")
+
+    def play(self, state, rematch):
+        start = time.monotonic()
+        entry, pos = choose_move(state, self.event if LOG.isEnabledFor(logging.INFO) else None,
+                                 self.distribution)
+        self.event("move", board=layout(state), hand=state["player_hand"],
+                   card=entry["name"], position=pos, seconds=round(time.monotonic() - start, 3))
+        remaining = [card["slot"] for card in state["player_hand"] if not card["played"]]
+        row = entry["row"] if rematch else 5 - len(remaining) + remaining.index(entry["slot"])
+        expected = clean(entry["name"])
+
+        def unchanged():
+            current = self.read()
+            if rematch:
+                current["player_hand"] = read_rematch_hand(self.pid)
+            check(signature(current) == signature(state) and
+                  current["player_hand"] == state["player_hand"],
+                  "Board or hand changed before placement")
+
+        for attempt in range(4):
+            self.move_cursor(HAND_ANCHORS, row, 1)
+            frame = self.screen()
+            label = clean(pytesseract.image_to_string(frame[600:655, 265:695], config="--psm 7"))
+            if (anchored_cursor(frame, HAND_ANCHORS) != row or
+                    not (SequenceMatcher(None, label, expected).ratio() >= 0.7 or expected in label)):
+                self.event("retry", reason="hand OCR", expected=expected, label=label, row=row)
+                live = read_rematch_hand(self.pid)
+                known_other = label != expected and any(clean(name) == label for name in CARD_NAMES)
+                if (known_other or attempt == 0 or anchored_cursor(frame, HAND_ANCHORS) != row
+                        or not verified_hand_row(live, entry, row)):
+                    row = next((c["row"] for c in live if c["slot"] == entry["slot"]
+                                and c["card_id"] == entry["card_id"]), row)
+                    time.sleep(0.1)
+                    continue
+                self.event("verified", condition="unreadable label, live hand slot and cursor agree",
+                           row=row, card=expected)
+            unchanged()
+            self.tap(CONFIRM)
+            if self.poll(lambda: anchored_cursor(self.screen(), GRID_ANCHORS), 0.6) is not None:
+                break
+            self.event("retry", reason="grid did not open")
+        else:
+            raise RuntimeError("Cannot verify hand selection")
+
+        def placed():
+            cells = cells_of(self.read())
+            for i, cell in enumerate(cells):
+                if cell["occupied"] and cell["hand_slot"] == entry["slot"]:
+                    check(cell["card_id"] == entry["card_id"], "Unexpected card placed")
+                    return i
+            return None
+
+        for attempt in range(3):
+            self.move_cursor(GRID_ANCHORS, pos, 3)
+            unchanged()
+            self.tap(CONFIRM)
+            actual = self.poll(placed, 0.75)
+            if actual is not None:
+                self.event("placement_verified", card=entry["name"], position=actual)
+                if actual != pos:
+                    self.event("desync", reason="placement corrected", expected=pos, actual=actual)
+                return simulate(layout(state), actual, entry["card_id"], 1, state["rules"],
+                                [c["board_element_id"] for c in cells_of(state)])
+            self.event("retry", reason="placement not registered")
+        raise RuntimeError("Cannot verify placement")
+
+    def match(self, initial, expected):
+        rematch = False
+        predicted = [None] * 9
+        spare = None
+        candidate = None
+        last_issue = None
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            frame = self.screen()
+            point = anchored_cursor(frame, HAND_ANCHORS)
+            state = self.read()
+            cells = cells_of(state)
+            count = sum(bool(c["occupied"]) for c in cells)
+            played = 9 - predicted.count(None)
+            next_turn = count == min(9, played + 1) or played == count == 0
+            if not next_turn or (count != 9 and point is None):
+                candidate = None
+                time.sleep(0.06)
+                continue
+            try:
+                if rematch and count < 9:
+                    state["player_hand"] = read_rematch_hand(self.pid)
+                validate_board(state, rematch)
+                check((state["rules_mask"], state["trade_id"]) ==
+                      (initial["rules_mask"], initial["trade_id"]), "Rules changed")
+                if expected:
+                    check(sorted(c["card_id"] for c in state["player_hand"]) == expected,
+                          "Selected deck mismatch")
+                check(layout(state) == after_reply(predicted, state), "Flips still changing")
+                hand_size = sum(not c["played"] for c in state["player_hand"])
+                if count < 9:
+                    check(hand_size == 5 - count // 2, "Unexpected player turn count")
+                else:
+                    check(spare in (0, 1) and (rematch or spare == hand_size),
+                          "Final hand count mismatch")
+            except RuntimeError as exc:
+                candidate = None
+                if str(exc) != last_issue:
+                    last_issue = str(exc)
+                    self.event("resync", reason=last_issue, board=layout(state),
+                               hand=state["player_hand"], expected=expected)
+                time.sleep(0.08)
+                continue
+
+            key = signature(state), state["player_hand"]
+            if key != candidate:
+                candidate = key
+                time.sleep(0.16 if count == 9 else 0.045)
+                continue
+            candidate = None
+            if last_issue:
+                self.event("recovered", reason=last_issue)
+            last_issue = None
+            for i, cell in enumerate(cells):
+                if cell["occupied"] and predicted[i] is None:
+                    self.event("opponent_move", card=CARD_NAMES[cell["card_id"]],
+                               position=i, board=layout(state),
+                               flips=[j for j, old in enumerate(predicted)
+                                      if old and old[1] != cells[j]["owner_id"]])
+            self.event("board_verified", board=layout(state), count=count)
+            if count == 9:
+                blue = sum(c["owner_id"] for c in cells) + spare
+                self.event("win" if blue > 5 else "loss" if blue < 5 else "draw",
+                           score=blue, board=layout(state), spare=spare)
+                if blue != 5 or not state["rules"]["sudden_death"]:
+                    return blue, state
+
+                self.advance_result(state, rematch=True)
+                expected = None
+                rematch = True
+                predicted = [None] * 9
+                spare = None
+            else:
+                predicted = self.play(state, rematch)
+                spare = hand_size - 1
+            deadline = time.monotonic() + 45
+            time.sleep(0.1)
+        raise RuntimeError(last_issue or "Timed out waiting for a player turn or result")
+
+    def advance_result(self, final, rematch=False):
+        # The initial settle check takes 160ms. Start ~0.35s earlier than before.
+        time.sleep(0.8)
+        deadline = time.monotonic() + 9
+        attempts = 0
+        last = 0
+        while time.monotonic() < deadline:
+            frame = self.screen()
+            if trade_layout(frame):
+                check(not rematch, "Unexpected trade instead of Sudden Death")
+                self.event("trade_screen_verified", attempts=attempts)
+                return
+            current = self.read()
+            if signature(current) != signature(final):
+                if rematch and sum(c["occupied"] is False for c in cells_of(current)) >= 8:
+                    return
+                time.sleep(0.06)
+                continue
+            if (reward_cursor(frame) is not None or
+                    anchored_cursor(frame, HAND_ANCHORS + GRID_ANCHORS) is not None):
+                continue
+            if time.monotonic() - last >= (0.18 if attempts < 3 else 1.0):
+                last = time.monotonic()
+                self.tap(CONFIRM)
+                attempts += 1
+                if rematch:
+                    time.sleep(0.3)
+            else:
+                time.sleep(0.03)
+        raise RuntimeError("Result did not advance")
+
+    def finish(self, state, blue, field, final):
+        trade = state["trade_rule"]
+        before = [c["quantity"] for c in state["inventory"]]
+        chosen = []
+        if blue != 5:
+            self.advance_result(final)
+        else:
+            time.sleep(0.8)
+            check(signature(self.read()) == signature(final), "Draw board changed")
+            self.tap(CONFIRM)
+        amount = {"One": 1, "Diff": min(5, abs(2 * blue - 10)), "All": 5}.get(trade, 0)
+        if blue > 5 and trade in ("One", "Diff") and (
+                amount < 5 or self.poll(lambda: reward_cursor(self.screen()), 0.65) is not None):
+            def prompt_count():
+                frame = self.screen()
+                if not trade_layout(frame):
+                    return None
+                text = pytesseract.image_to_string(frame[63:122, 292:670], config="--psm 7", timeout=2)
+                match = re.search(r"select\s*([1-5])\s*card", text, re.I)
+                self.event("reward_prompt", text=text.strip())
+                return int(match[1]) if match else None
+
+            shown = self.wait_for(prompt_count, "number of rewards", 5)
+            if shown != amount:
+                self.event("desync", reason="reward count corrected", expected=amount, actual=shown)
+                amount = shown
+            revealed = read_revealed_trade_cards(self.pid)
+            check(all(revealed[c["hand_slot"]] == c["card_id"] for c in cells_of(final)
+                      if c["hand_slot"] < 5), "Trade cards disagree with board")
+            self.stage = "rewards"
+            chosen = self.pick_rewards(revealed, amount, before)
+        self.stage = "notices"
+        deadline = time.monotonic() + 40
+        last_notice = None
+        while time.monotonic() < deadline:
+            frame = self.screen()
+            current = self.read()
+            difference = 255 if field is None else cv2.absdiff(
+                cv2.resize(field, (48, 36)), cv2.resize(frame, (48, 36))).mean()
+            if difference < 12 or (field is None and state["rules_mask"] and not current["rules_mask"]):
+                after = [c["quantity"] for c in current["inventory"]]
+                time.sleep(0.12)
+                if after != [c["quantity"] for c in self.read()["inventory"]]:
+                    continue
+                self.record_result(blue, trade, before, after, chosen, amount)
+                return
+            strip = frame[:132, 230:730]
+            text = pytesseract.image_to_string(strip, config="--psm 11").lower()
+            popup = re.search(r"(.+)card\s+(acquired|lost)", text)
+            if popup:
+                notice = popup.group(0).strip()
+                self.event("notice", text=notice)
+                if last_notice == notice:
+                    time.sleep(0.15)
+                last_notice = notice
+                # Only retry while the exact same notice is still visible.
+                for _ in range(3):
+                    fresh = self.screen()[:132, 230:730]
+                    if cv2.absdiff(strip, fresh).mean() > 2:
+                        break
+                    self.tap(CONFIRM, wait=0.13)
+            else:
+                last_notice = None
+                time.sleep(0.05)
+        raise RuntimeError("Could not verify end of trade")
+
+    def record_result(self, blue, trade, before, after, chosen, amount):
+        gains = [CARD_NAMES[i] for i in range(len(before)) for _ in range(after[i] - before[i])]
+        losses = [CARD_NAMES[i] for i in range(len(before)) for _ in range(before[i] - after[i])]
+        self.unrecovered.update(losses)
+        reclaimed = Counter(gains) & self.unrecovered
+        self.unrecovered -= reclaimed
+        new_cards = list((Counter(gains) - reclaimed).elements())
+        self.gained += len(new_cards)
+        self.lost = self.unrecovered.total()
+        outcome = "Won" if blue > 5 else "Lost" if blue < 5 else "Draw"
+        self.event("complete", outcome=outcome, score=blue, gained=new_cards, lost=losses,
+                   reclaimed=list(reclaimed.elements()), outstanding=dict(self.unrecovered))
+        print(f"{outcome} | Gained {', '.join(new_cards) or 'none'}", flush=True)
+        delta = len(gains) - len(losses)
+        expected_delta = (blue - 5) if trade == "Direct" else (
+            amount if blue > 5 else -amount if blue < 5 else 0)
+        check(delta == expected_delta or (blue > 5 and 0 <= delta <= expected_delta),
+              "Unexpected inventory change after trade")
+        check(all(after[i] >= min(100, before[i] + chosen.count(i)) for i in chosen),
+              "Reward differs from inventory")
+
+    def pick_rewards(self, revealed, amount, before):
+        available = set(range(5))
+        targets = []
+        while len(targets) < amount:
+            target = max(available, key=lambda slot: reward_value(
+                revealed[slot], before[revealed[slot]] + sum(
+                    revealed[other] == revealed[slot] for other in targets)))
+            targets.append(target)
+            available.remove(target)
+        self.event("rewards", offered=[CARD_NAMES[i] for i in revealed], targets=sorted(targets),
+                   values=[reward_value(i, before[i]) for i in revealed])
+        self.select_reward_subset(targets, amount)
+        return [revealed[slot] for slot in targets]
+
+    def select_reward_subset(self, targets, amount):
+        """Replan from the visible toggles after every input, including missed ones."""
+        wanted = set(targets)
+        check(len(wanted) == amount and wanted <= set(range(5)), "Invalid reward subset")
+        deadline = time.monotonic() + 25
+        last_toggle = None
+        missing_since = None
+        recovery_moves = 0
+        last_issue = None
+        last_observation = None
+        while time.monotonic() < deadline:
+            frame = self.screen()
+            if not trade_layout(frame):
+                time.sleep(0.05)
+                continue
+            if sure_prompt(frame):
+                check(last_toggle is not None, "Unexpected reward prompt")
+                slot, previous = last_toggle
+                selected = selected_rewards(frame, previous ^ {slot})
+                check(selected == wanted, f"Reward prompt mismatch: {selected} vs {wanted}")
+                self.tap(CONFIRM, wait=0.35)
+                if sure_prompt(self.screen()):
+                    self.event("retry", reason="reward prompt still open")
+                    self.tap(CONFIRM)
+                return
+            current = reward_cursor(frame)
+            if current is None:
+                if missing_since is None:
+                    missing_since = time.monotonic()
+                elif time.monotonic() - missing_since > 1.5 and recovery_moves < 3:
+                    # Only navigate when the reward instruction is visible.
+                    text = pytesseract.image_to_string(frame[63:122, 292:670],
+                                                       config="--psm 7", timeout=2)
+                    if re.search(r"select\s*[1-5]\s*card", text, re.I):
+                        self.event("retry", reason="reward cursor missing")
+                        self.tap(Key.left)
+                        recovery_moves += 1
+                        missing_since = time.monotonic()
+                time.sleep(0.04)
+                continue
+            missing_since = None
+            try:
+                selected = selected_rewards(frame)
+            except RuntimeError as exc:
+                if str(exc) != last_issue:
+                    last_issue = str(exc)
+                    self.event("retry", reason=last_issue)
+                time.sleep(0.05)
+                continue
+            last_issue = None
+            observation = (current, tuple(sorted(selected)))
+            if observation != last_observation:
+                self.event("reward_selection", cursor=current, selected=sorted(selected),
+                           wanted=sorted(wanted))
+                last_observation = observation
+            if selected == wanted:
+                time.sleep(0.05)
+                continue
+            extra = selected - wanted
+            target = min(extra) if extra else min(wanted - selected)
+            if current != target:
+                self.tap(Key.right if current < target else Key.left)
+                continue
+            if last_toggle == (current, selected):
+                self.event("retry", reason="reward toggle missed", slot=current)
+            last_toggle = current, selected
+            self.tap(CONFIRM, wait=0.26)
+        raise RuntimeError("Cannot verify reward selection" +
+                           (f": {last_issue}" if last_issue else ""))
+
+    def main(self):
+        self.match_id = time.time_ns()
+        self.stage = "challenge"
+        try:
+            self.pid = WindowsMemory().find_pid()
+            state, field = self.challenge()
+            self.event("rules", rules=state["rules"], trade=state["trade_rule"], opponent=self.opponent)
+            self.stage = "deck"
+            expected = self.deck(state)
+            self.stage = "match"
+            blue, final = self.match(state, expected)
+            self.stage = "result"
+            self.finish(state, blue, field, final)
+            self.stage = "field"
+            time.sleep(GAME_RESTART_DELAY)
+        except Exception as exc:
+            self.execute_script = False
+            self.stop_reason = str(exc)
+            if self.stop_reason != "F10 stop":
+                self.event("desync", reason=str(exc), traceback=traceback.format_exc())
+                print("Paused:", exc, flush=True)
+            self.report_stop()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--log", action=argparse.BooleanOptionalAction, default=True,
+                        help="Write detailed match diagnostics to triad.jsonl")
+    parser.add_argument("--opponent", help="Opponent profile in distributions, e.g. Zell")
+    args = parser.parse_args()
+    try:
+        bot = TripleTriad(args.opponent)
+    except (ValueError, KeyError, OSError, TypeError) as exc:
+        parser.error(str(exc))
+    configure_logging(args.log)
+    if args.opponent and bot.distribution:
+        print("Using opponent distribution for", args.opponent, flush=True)
+    print("Ready. F10 beside an NPC to start or stop.", flush=True)
+    with Listener(on_press=bot.on_press, on_release=bot.on_release):
+        bot.run_script(listen=False)

@@ -148,7 +148,7 @@ class game_automation:
                 else:
                     self.has_previously_desynced = False
                     self.count += 1
-                    if self.count%5 == 0:
+                    if self.count%5 == 0 and getattr(self, "report_cycles", True):
                         print(f'Number of cycles: {self.count}')
             elif self.count>0:
                 for key in self.keys_to_hold:

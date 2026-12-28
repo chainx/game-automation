@@ -10,3 +10,4 @@ pytesseract
 fuzzywuzzy
 python-Levenshtein
 opencv-python
+dxcam==0.3.0; sys_platform == "win32"
