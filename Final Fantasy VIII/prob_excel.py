@@ -3,6 +3,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, Reference
 from openpyxl.chart.data_source import NumDataSource, NumRef
 from openpyxl.chart.error_bar import ErrorBars
+from openpyxl.chart.shapes import GraphicalProperties
+from openpyxl.drawing.line import LineProperties
 from openpyxl.formatting.rule import DataBarRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -11,7 +13,11 @@ from board_reader import CARD_NAMES
 from prob_model import fit_model
 
 
-def read_profile(path):
+PARAMETERS = {"deck_id": "Deck ID", "strategy": "Strategy ID",
+              "search": "Search parameter", "rare_chance": "Rare chance (raw)"}
+
+
+def read_profile(path, parameters=None):
     if not path.exists():
         return [], {}, set(), None
     book = load_workbook(path, read_only=True)
@@ -21,6 +27,10 @@ def read_profile(path):
         if "Model" in book:
             sheet = book["Model"]
             mask = sheet["B6"].value
+            if parameters is not None:
+                for i, (key, label) in enumerate(PARAMETERS.items(), 2):
+                    if sheet[f"D{i}"].value == label and sheet[f"E{i}"].value is not None:
+                        parameters[key] = sheet[f"E{i}"].value
             for name, _, _, lost, owned in sheet.iter_rows(min_row=16, max_col=5, values_only=True):
                 if lost:
                     outstanding[name] = lost
@@ -31,8 +41,10 @@ def read_profile(path):
         book.close()
 
 
-def write_book(path, opponent, rows, outstanding, rare, mask):
+def write_book(path, opponent, rows, outstanding, rare, mask, deck_id=None, parameters=None):
     book = Workbook()
+    if deck_id is not None:
+        book.properties.identifier = f"ff8-deck-{deck_id}"
     summary = book.active
     summary.title = "Distribution"
     raw = book.create_sheet("Raw data")
@@ -97,6 +109,10 @@ def write_book(path, opponent, rows, outstanding, rare, mask):
     sheet.append(["Observed slots", model["samples"]])
     sheet.append(["Evidence", "Provisional default" if model["samples"] < 5 * len(model["weights"]) else "Lowest score"])
     sheet.append(["Level mask", model["mask"]])
+    for i, (key, label) in enumerate(PARAMETERS.items(), 2):
+        sheet[f"D{i}"] = label
+        sheet[f"D{i}"].font = Font(bold=True, color="16344B")
+        sheet[f"E{i}"] = (parameters or {}).get(key, deck_id if key == "deck_id" else None)
     sheet.append(["Mean level", round(model["mean"], 3), "Normal model SD", round(model["sigma"], 3)])
     sheet.append(["Candidate", "Penalized score"])
     for name, score in model["scores"].items():
@@ -133,8 +149,12 @@ def add_chart(summary, first, last, title, anchor, horizontal=False):
     series = chart.series[0]
     series.graphicalProperties.solidFill = "12847C"
     series.errBars = ErrorBars(errDir="x" if horizontal else "y", errValType="cust", errBarType="both",
+        noEndCap=False, spPr=GraphicalProperties(ln=LineProperties(solidFill="172638", w=19050)),
         minus=NumDataSource(numRef=NumRef(f=f"'Distribution'!$F${first}:$F${last}")),
         plus=NumDataSource(numRef=NumRef(f=f"'Distribution'!$G${first}:$G${last}")))
+    # Excel's CT_ErrBars sequence requires plus before minus.
+    series.errBars.__elements__ = ("errDir", "errBarType", "errValType", "noEndCap",
+                                   "plus", "minus", "val", "spPr")
     if horizontal:
         for i in range(first, last + 1):
             summary.row_dimensions[i].height = 29

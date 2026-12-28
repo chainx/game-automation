@@ -24,7 +24,8 @@ from game_automation import game_automation
 from board_reader import (CARD_NAMES, WindowsMemory, read_game_state,
                           read_rematch_hand, read_revealed_trade_cards, read_stock,
                           visible_opponent_cards)
-from strategy import choose_move, load_distribution, profile_path, simulate
+from strategy import choose_move, load_distribution, simulate
+from opponents import opponent_names, opponent_key
 from refinement import available_stock, reward_value
 from observations import update_profile
 
@@ -218,6 +219,20 @@ def signature(state):
                    c["modifier"], c["board_element_id"]) for c in cells_of(state)))
 
 
+def late_flip_score(final, current, score):
+    """Accept ownership changes only on the same completed board and outcome."""
+    if signature(final)[:2] != signature(current)[:2]:
+        return None
+    delta = 0
+    for old, new in zip(cells_of(final), cells_of(current)):
+        if (not old["occupied"] or not new["occupied"] or new["owner_id"] not in (0, 1)
+                or any(old[k] != new[k] for k in ("card_id", "hand_slot", "modifier", "board_element_id"))):
+            return None
+        delta += new["owner_id"] - old["owner_id"]
+    adjusted = score + delta
+    return adjusted if (score - 5) * (adjusted - 5) > 0 else None
+
+
 def after_reply(predicted, state):
     """Rebuild the NPC's last move from its newly occupied square, including combos."""
     cells = cells_of(state)
@@ -369,7 +384,7 @@ class TripleTriad(game_automation):
                 print(f"Debug log saved to {log}", flush=True)
                 for opponent in self.session_profiles:
                     try:
-                        added = update_profile(profile_path(opponent), log, opponent)
+                        added = update_profile(log, opponent)
                         print(f"{opponent} profile updated with {added} hands", flush=True)
                     except (OSError, ValueError, KeyError) as exc:
                         print(f"Profile update failed: {exc}", flush=True)
@@ -808,7 +823,7 @@ class TripleTriad(game_automation):
             time.sleep(0.1)
         raise RuntimeError(last_issue or "Timed out waiting for a player turn or result")
 
-    def advance_result(self, final, rematch=False):
+    def advance_result(self, final, rematch=False, score=None):
         # The initial settle check takes 160ms. Start ~0.35s earlier than before.
         time.sleep(0.8)
         deadline = time.monotonic() + 9
@@ -819,11 +834,19 @@ class TripleTriad(game_automation):
             if trade_layout(frame):
                 check(not rematch, "Unexpected trade instead of Sudden Death")
                 self.event("trade_screen_verified", attempts=attempts)
-                return
+                return score
             current = self.read()
             if signature(current) != signature(final):
                 if rematch and sum(c["occupied"] is False for c in cells_of(current)) >= 8:
                     return
+                if score is not None and not attempts:
+                    adjusted = late_flip_score(final, current, score)
+                    if adjusted is not None:
+                        time.sleep(0.2)
+                        if signature(self.read()) == signature(current):
+                            self.event("recovered", reason="late result flips", previous=score,
+                                       score=adjusted, board=layout(current))
+                            final, score = current, adjusted
                 time.sleep(0.06)
                 continue
             if (reward_cursor(frame) is not None or
@@ -844,7 +867,7 @@ class TripleTriad(game_automation):
         before = [c["quantity"] for c in state["inventory"]]
         chosen = []
         if blue != 5:
-            self.advance_result(final)
+            blue = self.advance_result(final, score=blue)
         else:
             time.sleep(0.8)
             check(signature(self.read()) == signature(final), "Draw board changed")
@@ -1036,11 +1059,9 @@ class TripleTriad(game_automation):
             self.pid = WindowsMemory().find_pid()
             state, field = self.challenge()
             params = state["opponent_parameters"]
-            self.opponent = self.override
-            if params and not self.override:
-                key = (params["deck_id"], params["level_mask"], params["strategy"], params["search"])
-                self.opponent = {(40, 43, 2, 2): "Zell", (50, 29, 4, 1): "Library Entrance"}.get(
-                    key, "deck_" + "_".join(map(str, key)))
+            names = opponent_names()
+            self.opponent = (opponent_key(self.override, names) if self.override else
+                             str(params["deck_id"]) if params else None)
             mask = (params["level_mask"] & 127 or 1) if params else None
             self.distribution = load_distribution(self.opponent, self.mode, mask)
             self.event("distribution", mode=self.distribution["selected"],
@@ -1048,7 +1069,7 @@ class TripleTriad(game_automation):
             if self.opponent:
                 self.session_profiles.add(self.opponent)
             self.event("rules", rules=state["rules"], trade=state["trade_rule"],
-                       opponent=self.opponent, parameters=params)
+                       opponent=self.opponent, opponent_name=names.get(self.opponent), parameters=params)
             self.stage = "deck"
             expected = self.deck(state)
             self.stage = "match"

@@ -1,7 +1,7 @@
 """Triple Triad decisions using public information and the player's cards."""
 
 from functools import lru_cache
-from pathlib import Path
+from opponents import profile_paths
 from prob_model import fit_model
 from prob_excel import read_profile
 from cards import CARDS
@@ -44,7 +44,9 @@ def _captures(board, pos, card, owner, rules, elements):
             if len(group) >= 2:
                 special.update(group)
     combo = tuple(i for i in special if board[i][1] != owner)
-    return modifier, normal.union(combo), combo
+    # Same can match two friendly neighbours. A simultaneous normal capture
+    # still starts a combo even when neither matching card changes owner.
+    return modifier, normal.union(combo), bool(special)
 
 
 def simulate(board, pos, card, owner, rules, elements):
@@ -71,17 +73,11 @@ def simulate(board, pos, card, owner, rules, elements):
 
 
 def profile_path(opponent):
-    directory = Path(__file__).with_name("distributions")
-    profiles = {p.stem.removesuffix("_distribution").casefold(): p
-                for p in directory.glob("*_distribution.xlsx")}
-    key = "_".join(opponent.casefold().split())
-    if not key or any(c in key for c in '/\\:*?"<>|'):
-        raise ValueError("Invalid opponent name")
-    return profiles.get(key, directory / f"{key}_distribution.xlsx")
+    return profile_paths(opponent)[0]
 
 
 def load_distribution(opponent, mode="auto", mask=None):
-    path = profile_path(opponent) if opponent else None
+    path = profile_path(opponent) if opponent is not None else None
     rows, stored_mask = [], None
     if path:
         pending = path.with_suffix(".pending.xlsx")

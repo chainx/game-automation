@@ -147,6 +147,33 @@ class NoticeTests(unittest.TestCase):
 
 
 class PlusRegressionTests(unittest.TestCase):
+    def test_caraway_odin_same_on_friendly_cards(self):
+        board = [(0,0,0), (10,1,0), (108,1,0), (103,1,0), (89,1,0),
+                 (1,0,0), (105,1,0), None, (4,0,0)]
+        rules = dict(same=True, same_wall=False, plus=False, elemental=False)
+        final = simulate(board, 7, 91, 1, rules, [0]*9)
+        self.assertEqual(final[5], (1,1,0))
+        self.assertEqual(sum(c[1] for c in final), 8)
+        self.assertEqual(simulate(board, 7, 91, 1, dict(rules, same=False), [0]*9)[5], (1,0,0))
+
+    def test_result_recovers_after_late_funguar_flip(self):
+        def state(blue):
+            cells = [dict(card_id=i, hand_slot=i, occupied=True, modifier=0,
+                          board_element_id=0, owner_id=int(i > 0 and (i != 5 or blue))) for i in range(9)]
+            return dict(rules_mask=19, trade_id=1, board=[cells[i:i+3] for i in (0,3,6)])
+        old, new = state(False), state(True)
+        runner = bot.TripleTriad()
+        runner.screen = Mock()
+        runner.read = Mock(return_value=new)
+        runner.tap = Mock()
+        with patch.object(bot, "trade_layout", side_effect=[False, False, True]), \
+             patch.object(bot, "reward_cursor", return_value=None), \
+             patch.object(bot, "anchored_cursor", return_value=None), patch.object(bot.time, "sleep"):
+            self.assertEqual(runner.advance_result(old, score=7), 8)
+        runner.tap.assert_called_once_with(bot.CONFIRM)
+        new["board"][0][0]["card_id"] = 90
+        self.assertIsNone(bot.late_flip_score(old, new, 7))
+
     def test_quistis_combo_reaches_zell_through_trauma(self):
         rules = dict(plus=True, same=False, same_wall=False, elemental=False)
         board = [(108, 0, 0), None, None, (2, 0, 0), (62, 0, 0),

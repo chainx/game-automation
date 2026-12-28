@@ -1,10 +1,11 @@
 import json
-from collections import Counter
 from pathlib import Path
+from collections import Counter
 from tempfile import NamedTemporaryFile
 
 from board_reader import CARD_NAMES
 from prob_excel import read_profile, write_book
+from opponents import profile_paths
 
 
 def opening_hands(events, outstanding=None, owned_rare=None, rows=None):
@@ -49,21 +50,24 @@ def opening_hands(events, outstanding=None, owned_rare=None, rows=None):
             outstanding.update(event["lost"])
 
 
-def update_profile(path, log, opponent=None):
+def update_profile(log, opponent):
+    path, target, title, key = profile_paths(opponent)
     workbook = path.with_suffix(".xlsx")
     pending = path.with_suffix(".pending.xlsx")
-    rows, lost, owned_rare, mask = read_profile(pending if pending.exists() else workbook)
+    parameters = {}
+    rows, lost, owned_rare, mask = read_profile(pending if pending.exists() else workbook, parameters)
     recorded = {row[0] for row in rows}
     outstanding = Counter(lost)
 
     def events(stream):
         nonlocal mask
-        active = opponent is None
+        active = False
         for line in stream:
             event = json.loads(line)
             if event["event"] == "rules":
-                active = opponent is None or event.get("opponent") == opponent
+                active = str(event.get("opponent")) == str(opponent)
                 if active and event.get("parameters"):
+                    parameters.update(event["parameters"])
                     mask = event["parameters"]["level_mask"] & 127 or 1
             if active and str(event.get("match")) not in recorded:
                 yield event
@@ -74,7 +78,8 @@ def update_profile(path, log, opponent=None):
     with NamedTemporaryFile(dir=path.parent, suffix=".xlsx", delete=False) as tmp:
         temp_book = Path(tmp.name)
     try:
-        write_book(temp_book, opponent or path.stem, rows, outstanding, owned_rare, mask)
+        write_book(temp_book, title, rows, outstanding, owned_rare, mask,
+                   key if key.isdecimal() else None, parameters)
         temp_book.replace(pending)
     finally:
         temp_book.unlink(missing_ok=True)
@@ -82,4 +87,9 @@ def update_profile(path, log, opponent=None):
         pending.replace(workbook)
     except PermissionError:
         print(f"Workbook open. Latest observations saved to {pending}", flush=True)
+    else:
+        if workbook != target:
+            if target.exists():
+                raise FileExistsError(target)
+            workbook.rename(target)
     return added
