@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from game_automation import game_automation
 from board_reader import (CARD_NAMES, WindowsMemory, read_game_state,
                           read_rematch_hand, read_revealed_trade_cards)
-from strategy import choose_move, load_distribution, profile_path, reward_value, simulate
+from strategy import choose_move, load_distribution, profile_path, simulate
+from refinement import reward_value
 from observations import update_profile
 
 CHALLENGE = "b"

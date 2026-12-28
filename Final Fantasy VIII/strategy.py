@@ -5,7 +5,6 @@ from pathlib import Path
 from prob_model import fit_model
 from prob_excel import read_profile
 from cards import CARDS
-from refinement import reward_value
 
 
 @lru_cache(maxsize=9)
@@ -90,13 +89,25 @@ def load_distribution(opponent, mode="auto", mask=None):
     return fit_model(rows, mask or stored_mask, mode)
 
 
-def choose_move(state, diagnostics=None, distribution=None):
+def objective_for(trade, strategy="auto"):
+    if strategy == "auto":
+        return "diff" if trade == "Diff" else "win"
+    if strategy not in ("win", "diff"):
+        raise ValueError("Expected auto, win or diff")
+    return strategy
+
+
+def diff_prize(blue):
+    return min(5, max(0, 2 * blue - 10))
+
+
+def choose_move(state, diagnostics=None, distribution=None, strategy="auto"):
     cells = [cell for row in state["board"] for cell in row]
     board = [(c["card_id"], c["owner_id"], c["modifier"]) if c["occupied"] else None
              for c in cells]
     elements = [c["board_element_id"] for c in cells]
     rules = state["rules"]
-    trade = state["trade_rule"]
+    objective = objective_for(state["trade_rule"], strategy)
     quantities = [c["quantity"] for c in state["inventory"]]
     hand = [c for c in state["player_hand"] if not c["played"]]
     if not hand or None not in board:
@@ -118,8 +129,9 @@ def choose_move(state, diagnostics=None, distribution=None):
     weights = {i: 1 if i < 77 else 0.1 for i in possible}
     if distribution:
         for i in possible:
-            if i < 77:
-                weights[i] = distribution["weights"].get(i, 1)
+            if i < 77 or i in distribution["weights"]:
+                weights[i] = distribution["weights"].get(i, 0)
+        possible = [i for i in possible if weights[i] > 0]
     enemy_count = (board.count(None) + 1) - len(hand)
 
     def score(layout, remaining):
@@ -131,24 +143,16 @@ def choose_move(state, diagnostics=None, distribution=None):
             blue += 1
             if rules["plus"] and i in (0, 2, 6, 8) and None in layout:
                 value += 3
-            if trade == "Direct":
-                if cells[i]["hand_slot"] in range(5):
-                    value += reward_value(cell[0], quantities[cell[0]]) / 45
-                elif cell[0] >= 77:
-                    value += 12
             # Favor cards with strong exposed edges and leave space to make
             # captures during the next turn.
             for side, other in enumerate(neighbours(i)):
                 if other is not None and layout[other] is None:
                     value += (CARDS[cell[0]][side] + cell[2] - 6) * 0.35
         if None not in layout:
-            # A bigger Diff payout should rarely justify risking a loss.
-            margin = (blue - 5) if trade == "Diff" else 0
-            if blue > 5:
-                return 100 + value + margin
-            if blue == 5:
-                return value - (5 if rules["sudden_death"] else 0)
-            return -160 + value + margin
+            if blue == 5 and rules["sudden_death"]:
+                # Approximate a replay as an even match with a two-card prize.
+                return 0.5 if objective == "win" else 1.0
+            return float(blue > 5) if objective == "win" else diff_prize(blue)
         return 10 * (blue - 5) + value
 
     def aggregate(values, count):
@@ -244,7 +248,7 @@ def choose_move(state, diagnostics=None, distribution=None):
     ranked = sorted(((evaluate(move, lookahead=True), move) for move in moves),
                     key=lambda item: item[0], reverse=True)
     if diagnostics:
-        diagnostics("candidate_scores", candidates=[
+        diagnostics("candidate_scores", objective=objective, candidates=[
             dict(card=move[0]["name"], position=move[1], score=round(value, 3))
             for value, move in ranked], enemy_cards_considered=len(possible))
     return ranked[0][1]
