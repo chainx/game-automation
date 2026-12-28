@@ -271,6 +271,50 @@ def read_board(pid=None):
             "board": board, "warnings": warnings}
 
 
+# FF8 Modding Wiki, Game Save Format. Cards are at save-file offset 0x12E0.
+MAGIC_OFFSET = INVENTORY_OFFSET - 0x12E0 + 0x490 + 0x10
+ITEM_OFFSET = INVENTORY_OFFSET - 0x12E0 + 0xB44
+
+
+def decode_stock(data):
+    """Return item counts and pooled magic for the six permanent characters."""
+    def slots(raw, limit):
+        counts = {}
+        for key, count in zip(raw[::2], raw[1::2]):
+            if not count:
+                continue
+            if not 1 <= key <= limit or count > 100 or key in counts:
+                raise ValueError("Invalid FFVIII inventory slot")
+            counts[key] = count
+        return counts
+
+    if len(data) != ITEM_OFFSET - MAGIC_OFFSET + 396:
+        raise ValueError("Incomplete FFVIII inventory")
+    spells = {}
+    for start in range(0, 6 * 152, 152):
+        for key, count in slots(data[start:start + 64], 50).items():
+            spells[key] = spells.get(key, 0) + count
+    return slots(data[-396:], 198), spells
+
+
+def read_stock(pid):
+    mem = WindowsMemory()
+    module, _ = mem.find_module(pid)
+    with mem.open(pid) as handle:
+        def read(address, length):
+            return mem.read(handle, address, length)
+
+        width = pointer_size(read, module)
+        def snapshot():
+            save = int.from_bytes(read(module + SAVE_RVA, width), "little")
+            return decode_stock(read(save + MAGIC_OFFSET, ITEM_OFFSET - MAGIC_OFFSET + 396))
+
+        stock = snapshot()
+        if stock != snapshot():
+            raise ValueError("FFVIII inventory changed during reward selection")
+        return stock
+
+
 def read_game_state(pid=None):
     """Read a settled match. Hand records can persist outside gameplay."""
     mem = WindowsMemory()

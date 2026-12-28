@@ -22,9 +22,9 @@ from pynput.keyboard import Key, Listener
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from game_automation import game_automation
 from board_reader import (CARD_NAMES, WindowsMemory, read_game_state,
-                          read_rematch_hand, read_revealed_trade_cards)
+                          read_rematch_hand, read_revealed_trade_cards, read_stock)
 from strategy import choose_move, load_distribution, profile_path, simulate
-from refinement import reward_value
+from refinement import available_stock, reward_value
 from observations import update_profile
 
 CHALLENGE = "b"
@@ -785,16 +785,26 @@ class TripleTriad(game_automation):
               "Reward differs from inventory")
 
     def pick_rewards(self, revealed, amount, before):
+        try:
+            stock = read_stock(self.pid)
+            self.event("reward_inventory", items=stock[0], magic=stock[1])
+        except (OSError, ValueError, RuntimeError) as error:
+            self.event("reward_inventory_unavailable", error=str(error))
+            stock = None
+        counts = list(before)
         available = set(range(5))
         targets = []
+        rounds = []
         while len(targets) < amount:
-            target = max(available, key=lambda slot: reward_value(
-                revealed[slot], before[revealed[slot]] + sum(
-                    revealed[other] == revealed[slot] for other in targets)))
+            projected = available_stock(*stock, counts) if stock is not None else None
+            values = [reward_value(i, counts[i], projected) for i in revealed]
+            target = max(available, key=values.__getitem__)
+            rounds.append(values)
+            counts[revealed[target]] += 1
             targets.append(target)
             available.remove(target)
         self.event("rewards", offered=[CARD_NAMES[i] for i in revealed], targets=sorted(targets),
-                   values=[reward_value(i, before[i]) for i in revealed])
+                   values=rounds[0] if rounds else [], rounds=rounds)
         self.select_reward_subset(targets, amount)
         return [revealed[slot] for slot in targets]
 

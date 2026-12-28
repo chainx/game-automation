@@ -134,13 +134,77 @@ def refinement_value(card):
 RECIPES = {card: refinement_value(card) for card in range(len(CARD_MOD))}
 
 
-def reward_value(card, quantity):
+# FF8 Modding Wiki Item List and Magic List, using the recipe names above.
+ITEM_IDS = {
+    "X-Potion": 5, "Shell Stone": 22, "Protect Stone": 23, "Death Stone": 25,
+    "Holy Stone": 26, "Flare Stone": 27, "Meteor Stone": 28, "Ultima Stone": 29,
+    "G-Mega-Potion": 38, "G-Returner": 39, "Rename Card": 40, "Gambler Spirit": 59,
+    "Hungry Cookpot": 64, "Steel Pipe": 66, "Star Fragment": 67, "Energy Crystal": 68,
+    "Healing Mail": 70, "Regen Ring": 74, "Strength Love": 77, "Turtle Shell": 80,
+    "Rune Armlet": 83, "Circlet": 86, "Jet Engine": 89, "Dark Ammo": 103,
+    "Fire Ammo": 104, "Demolition Ammo": 105, "Fast Ammo": 106, "M-Stone Piece": 109,
+    "Magic Stone": 110, "Wizard Stone": 111, "Ochu Tentacle": 112,
+    "Cockatrice Pinion": 114, "Zombie Powder": 115, "Sharp Spike": 117,
+    "Screw": 118, "Saw Blade": 119, "Mesmerize Blade": 120, "Vampire Fang": 121,
+    "Fury Fragment": 122, "Betrayal Sword": 123, "Life Ring": 125, "Spider Web": 127,
+    "Coral Fragment": 128, "Curse Spike": 129, "Black Hole": 130, "Water Crystal": 131,
+    "Mystery Fluid": 133, "Running Fire": 134, "Inferno Fang": 135,
+    "Malboro Tentacle": 136, "Barrier": 139, "Bomb Fragment": 142, "Red Fang": 143,
+    "Arctic Wind": 144, "North Wind": 145, "Dynamo Stone": 146, "Shear Feather": 147,
+    "Venom Fang": 148, "Steel Orb": 149, "Dino Bone": 151, "Windmill": 152,
+    "Dragon Fin": 155, "Chef's Knife": 159, "Cactus Thorn": 160,
+}
+MAGIC = """- Fire Fira Firaga Blizzard Blizzara Blizzaga Thunder Thundara Thundaga
+Water Aero Bio Demi Holy Flare Meteor Quake Tornado Ultima Apocalypse Cure Cura
+Curaga Life Full-life Regen Esuna Dispel Protect Shell Reflect Aura Double Triple
+Haste Slow Stop Blind Confuse Sleep Silence Break Death Drain Pain Berserk Float
+Zombie Meltdown Scan""".split()
+SPELL_TARGET = 300
+
+
+def available_stock(items, magic, cards):
+    """Include complete Card Mod batches, reserving unique cards for collection."""
+    held = {name: items.get(key, 0) for name, key in ITEM_IDS.items()}
+    for card, (batch, output, item) in enumerate(CARD_MOD):
+        if card != 47:
+            held[item] += cards[card] // batch * output
+    spells = {MAGIC[key]: count for key, count in magic.items()}
+    # Allocate single-use ingredients first. Each flexible stone can cover
+    # only one shortage, so assign it to the highest remaining yield.
+    for item, options in sorted(SPELL_REFINEMENTS.items(), key=lambda pair: len(pair[1])):
+        for _ in range(held[item]):
+            value, spell, copies = best_spell(options, spells)
+            if not value:
+                break
+            spells[spell] = spells.get(spell, 0) + copies
+    return held, spells
+
+
+def best_spell(options, spells):
+    return max(((SPELL_VALUES[name] * min(copies, max(0, SPELL_TARGET - spells.get(name, 0))),
+                 name, copies) for name, copies in options), default=(0, "", 0))
+
+
+def reward_value(card, quantity, stock=None):
     if quantity >= (1 if card >= 77 or card == 47 else 100):
         return -1
     if card >= 77 or card == 47:
         return 1000 + sum(CARDS[card][:4])
     value, batch, _ = RECIPES[card]
-    # Once enough cards for several refinements are stockpiled, reduce the
-    # marginal value. Only card inventory is available to the scorer.
+    if stock is not None:
+        held, spells = stock
+        _, output, item = CARD_MOD[card]
+        options = SPELL_REFINEMENTS.get(item, ())
+        useful = min(output, max(0, 100 - held[item]))
+        direct = ITEM_VALUES.get(item, 0 if options else 8) * useful / (1 + held[item] / 15)
+        projected = spells.copy()
+        magic = 0
+        for _ in range(useful):
+            points, name, copies = best_spell(options, projected)
+            if not points:
+                break
+            magic += points
+            projected[name] = projected.get(name, 0) + copies
+        value = max(direct, magic) / batch
     completion = 0.1 * value if batch > 1 and (quantity + 1) % batch == 0 else 0
     return (value + completion) / (1 + quantity / (15 * batch)) + (8 if not quantity else 0)
