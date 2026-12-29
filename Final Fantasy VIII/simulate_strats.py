@@ -1,7 +1,7 @@
 """Seeded Monte Carlo comparison of closed and Open Triple Triad strategies.
 
 Example: python simulate_strats.py --strategy both --opponent Zell --games 100
-    --hand Seifer Zell Quistis Odin Diablos --distribution uniform
+    --hand Seifer Zell Quistis Odin Diablos
 
 The simulated NPC maximises immediate captures, breaking ties randomly.
 By default draws end a game. Use --sudden-death to replay tied rounds.
@@ -14,6 +14,7 @@ from pathlib import Path
 from random import Random
 
 from board_reader import CARD_NAMES
+from prob_model import deal
 from strategy import choose_move, diff_prize, load_distribution, objective_for, simulate
 
 
@@ -26,15 +27,17 @@ def card_id(value):
     raise ValueError(f"Unknown card {value!r}")
 
 
-def play_round(strategy, mine, enemy, pdf, rng, trade, rules, elements, first):
+def play_round(strategy, mine, enemy, pdf, rng, trade, rules, elements, first,
+               model=None, rares=(), chance=0):
     board = [None] * 9
     slots = [None] * 9
     hand = [dict(slot=i+5, card_id=c, name=CARD_NAMES[c], played=False)
             for i, c in enumerate(mine)]
-    inventory = [dict(quantity=mine.count(i), raw=1 if i in pdf else 0)
+    inventory = [dict(quantity=mine.count(i), raw=int(i in rares))
                  for i in range(len(CARD_NAMES))]
     state = dict(player_hand=hand, inventory=inventory, trade_rule=trade, rules=rules,
-                 opponent_parameters=dict(level_mask=127, deck_id=1, rare_chance=100))
+                 opponent_parameters=dict(level_mask=model["mask"] if model else 127,
+                                          deck_id=1, rare_chance=chance))
     for turn in range(9):
         if turn % 2 == first:
             cells = [dict(occupied=bool(c), card_id=c[0] if c else None,
@@ -45,12 +48,12 @@ def play_round(strategy, mine, enemy, pdf, rng, trade, rules, elements, first):
             if rules.get("open"):
                 state["opponent_hand"] = enemy.copy()
             if callable(strategy):
-                entry, pos = strategy(state, distribution={"weights": pdf.copy()})
+                entry, pos = strategy(state, distribution={**(model or {}), "weights": pdf.copy()})
                 if not any(entry is h and not h["played"] for h in hand) or (
                         pos not in range(9) or board[pos] is not None):
                     raise ValueError("Custom strategy returned an illegal move")
             else:
-                entry, pos = choose_move(state, distribution={"weights": pdf}, strategy=strategy)
+                entry, pos = choose_move(state, distribution=model or {"weights": pdf}, strategy=strategy)
             board = simulate(board, pos, entry["card_id"], 1, rules, elements)
             entry["played"] = True
             slots[pos] = entry["slot"]
@@ -71,7 +74,8 @@ def play_round(strategy, mine, enemy, pdf, rng, trade, rules, elements, first):
 
 
 def simulate_strats(strategy, hand, opponent, pdf=None, games=100, seed=42, trade="Diff",
-                    plus=True, same=False, sudden_death=False, elements=None, open_rule=False):
+                    plus=True, same=False, sudden_death=False, elements=None, open_rule=False,
+                    mask=None, rare_cards=(), rare_chance=0):
     """Return probabilities keyed by player score. PDF maps card IDs/names to weights.
 
     A custom strategy(state, distribution=...) returns an unplayed player_hand
@@ -84,12 +88,20 @@ def simulate_strats(strategy, hand, opponent, pdf=None, games=100, seed=42, trad
         raise ValueError("Choose five cards, with no repeated rare cards")
     if games < 1:
         raise ValueError("Games must be positive")
-    if pdf is None or isinstance(pdf, str):
-        mask = {"zell": 43, "library entrance": 29}.get(opponent.casefold())
-        model = load_distribution(opponent, pdf or "auto", mask)
+    model = None
+    if mask is not None and not 1 <= mask <= 127:
+        raise ValueError("Use a level mask from 1 to 127")
+    if pdf is None:
+        model = load_distribution(opponent, mask)
         if not mask and not model["mask"]:
-            raise ValueError("Unknown opponent. Supply a PDF or use a saved profile")
+            raise ValueError("Unknown or variable deck. Supply --mask or a PDF")
         pdf = model["weights"]
+    game = model and model["selected"] == "game"
+    rares = sorted(set(map(card_id, rare_cards)))
+    if rares or rare_chance:
+        if not game or not rares or not 1 <= rare_chance <= 100 or any(
+                i < 77 or i in mine for i in rares):
+            raise ValueError("Use auto with eligible rare cards and chance 1-100")
     weights = {card_id(k): float(v) for k, v in pdf.items()}
     if any(not isfinite(w) or w < 0 for w in weights.values()):
         raise ValueError("Weights must be finite and nonnegative")
@@ -104,16 +116,22 @@ def simulate_strats(strategy, hand, opponent, pdf=None, games=100, seed=42, trad
     scores = Counter()
     for trial in range(games):
         rng = Random(seed + trial)
-        pool = weights.copy()
-        enemy = []
-        for _ in range(5):
-            card = rng.choices(list(pool), weights=list(pool.values()))[0]
-            enemy.append(card)
-            del pool[card]
+        if game:
+            enemy, first = deal(rng.getrandbits(32), model["mask"], rares, rare_chance)
+        else:
+            pool = weights.copy()
+            enemy = []
+            for _ in range(5):
+                card = rng.choices(list(pool), weights=list(pool.values()))[0]
+                enemy.append(card)
+                del pool[card]
+            first = rng.randrange(2)
         player, prior = mine, weights
-        for _ in range(100):
+        for replay in range(100):
             blue, red = play_round(strategy, player, enemy, prior, rng, trade, rules,
-                                   elements, rng.randrange(2))
+                                   elements, rng.randrange(2) if replay else first,
+                                   model if game and not replay else None,
+                                   rares if not replay else (), rare_chance if not replay else 0)
             if len(blue) != 5 or not sudden_death:
                 scores[len(blue)] += 1
                 break
@@ -131,9 +149,10 @@ def main():
     parser.add_argument("--strategy", choices=["auto", "win", "diff", "both"], default="both")
     parser.add_argument("--hand", nargs=5, default="Seifer Zell Quistis Odin Diablos".split())
     parser.add_argument("--opponent", default="Zell")
-    source = parser.add_mutually_exclusive_group()
-    source.add_argument("--distribution", choices=["auto", "uniform", "normal", "empirical"])
-    source.add_argument("--pdf", type=Path, help="JSON object mapping card names or IDs to weights")
+    parser.add_argument("--pdf", type=Path, help="JSON object mapping card names or IDs to weights")
+    parser.add_argument("--mask", type=int, help="Level mask for variable decks")
+    parser.add_argument("--rare-cards", nargs="+", default=(), help="Eligible opponent uniques")
+    parser.add_argument("--rare-chance", type=int, default=0, help="First rare threshold in percent")
     parser.add_argument("--games", type=int, default=100)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--trade", choices=["One", "Diff", "Direct", "All"], default="Diff")
@@ -145,9 +164,8 @@ def main():
     args = vars(parser.parse_args())
     mode = args.pop("strategy")
     path = args.pop("pdf")
-    distribution = args.pop("distribution")
     try:
-        pdf = json.loads(path.read_text(encoding="utf8")) if path else distribution
+        pdf = json.loads(path.read_text(encoding="utf8")) if path else None
         if path and not isinstance(pdf, dict):
             parser.error("The PDF must be a JSON object")
         for mode in (["win", "diff"] if mode == "both" else [mode]):

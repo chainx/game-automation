@@ -6,7 +6,7 @@ https://gamefaqs.gamespot.com/ps/197343-final-fantasy-viii/faqs/72431/junctions
 
 Spell and item weights are adjustable strategy preferences.
 """
-from cards import CARDS
+from board_reader import CARDS
 
 # Card ID 0 through 76, in game order. (Cards consumed, items produced, item.)
 CARD_MOD = (

@@ -1,10 +1,10 @@
 """Triple Triad decisions using public information and the player's cards."""
 
 from functools import lru_cache
-from opponents import profile_paths
-from prob_model import fit_model
-from prob_excel import read_profile
-from cards import CARDS
+import json
+from opponents import DIRECTORY, opponent_key, opponent_names
+from prob_model import expected_worst, game_model, hand_probability
+from board_reader import CARDS
 
 
 @lru_cache(maxsize=9)
@@ -41,7 +41,7 @@ def _captures(board, pos, card, owner, rules, elements):
         special.update(i for i in same if i is not None)
     if rules["plus"]:
         for group in sums.values():
-            if len(group) >= 2:
+            if len(group) >= 2 and any(board[i][1] != owner for i in group):
                 special.update(group)
     combo = tuple(i for i in special if board[i][1] != owner)
     # Same can match two friendly neighbours. A simultaneous normal capture
@@ -72,17 +72,26 @@ def simulate(board, pos, card, owner, rules, elements):
     return result
 
 
-def profile_path(opponent):
-    return profile_paths(opponent)[0]
+def catalogue_mask(opponent):
+    names = opponent_names()
+    key = opponent_key(opponent, names)
+    profiles = json.loads((DIRECTORY / "opponent_profiles.json").read_text())
+    rows = profiles.get(key, [])
+    # A shared deck ID can have multiple NPCs, e.g. Zell and a prison player.
+    named = [row for row in rows if row["script"].split("::")[0].casefold()
+             == names.get(key, "").casefold()]
+    masks = {row["level_mask"] for row in named or rows}
+    if len(masks) == 1:
+        mask = masks.pop()
+        if isinstance(mask, int):
+            return mask & 127 or 1
+    return None
 
 
-def load_distribution(opponent, mode="auto", mask=None):
-    path = profile_path(opponent) if opponent is not None else None
-    rows, stored_mask = [], None
-    if path:
-        pending = path.with_suffix(".pending.xlsx")
-        rows, _, _, stored_mask = read_profile(pending if pending.exists() else path)
-    return fit_model(rows, mask or stored_mask, mode)
+def load_distribution(opponent, mask=None):
+    if mask is None and opponent is not None:
+        mask = catalogue_mask(opponent)
+    return game_model(mask or 127) | {"mask": mask}
 
 
 def objective_for(trade, strategy="auto"):
@@ -178,23 +187,41 @@ def choose_move(state, diagnostics=None, distribution=None, strategy="auto"):
     # Consider every card whose identity could still be in the hidden hand.
     # Skipping card IDs can miss Plus combinations made by specific values.
     own = {c["card_id"] for c in state["player_hand"]}
-    played_rare = {c["card_id"] for c in cells
-                   if c["occupied"] and c["card_id"] >= 77}
+    played = {c["card_id"] for c in cells if c["occupied"]
+              and c.get("hand_slot") in range(5)}
     params = state.get("opponent_parameters")
     mask = (params["level_mask"] & 127 or 1) if params else 127
-    possible = [i for i in range(77) if mask & (1 << (i // 11))]
-    possible.extend(i for i in range(77, len(CARDS))
-                    if not quantities[i] and i not in own and i not in played_rare
-                    and (not params or (params["deck_id"] and params["rare_chance"]
-                         and state["inventory"][i]["raw"] == params["deck_id"])))
-    # Most NPC cards are repeatable. Keep unseen uniques as lower-probability
-    # threats instead of assuming a third of the NPC deck is rare.
-    weights = {i: 1 if i < 77 else 0.1 for i in possible}
-    if distribution:
-        for i in possible:
-            if i < 77 or i in distribution["weights"]:
-                weights[i] = distribution["weights"].get(i, 0)
-        possible = [i for i in possible if weights[i] > 0]
+    model = distribution or game_model(mask)
+    if params and model.get("selected") == "game" and model["mask"] != mask:
+        model = game_model(mask)
+    if not params and not distribution:
+        # Redistributed hands can contain our own rares and duplicate ordinaries.
+        played = {i for i in played if i >= 77}
+        model = {"weights": {i: 1 if i < 77 else 0.1 for i in range(len(CARDS))}}
+    weights = {i: w for i, w in model["weights"].items()
+               if w > 0 and i not in played and
+               (mask & (1 << (i // 11)) if i < 77 else i not in own)}
+    eligible = []
+    if params and params["deck_id"] and params["rare_chance"] and not any(
+            i >= 77 for i in model["weights"]):
+        eligible = [i for i in range(77, len(CARDS))
+                    if not quantities[i] and i not in own
+                    and state["inventory"][i]["raw"] == params["deck_id"]]
+    required = sum(1 << i for i in played)
+    probability = None
+    if model.get("selected") == "game":
+        probability = hand_probability(model["weights"], eligible,
+                                       params["rare_chance"] if params else 0)
+        if probability(required):
+            weights.update({i: 1 for i in eligible if i not in played})
+            weights = {i: w for i, w in weights.items() if probability(required | (1 << i))}
+        else:
+            if diagnostics:
+                diagnostics("inconsistent_deck", played=sorted(played), mask=mask)
+            probability = None
+    possible = list(weights)
+    if not possible:
+        raise ValueError("No eligible opponent cards remain")
 
     def score(layout, remaining):
         blue = remaining
@@ -217,18 +244,21 @@ def choose_move(state, diagnostics=None, distribution=None, strategy="auto"):
             return float(blue > 5) if objective == "win" else diff_prize(blue)
         return 10 * (blue - 5) + value
 
-    def aggregate(values, count):
-        # Expected worst reply among count independent draws. For example,
-        # a 10% Plus threat occurs in ~41% of five-card hands.
+    def aggregate(values, count, seen):
+        if probability:
+            return expected_worst(probability, seen, values)
+        # Custom simulation PDFs and redistributed hands have no scripted deal.
+        values = [(v, sum(w for i, w in weights.items() if bits & (1 << i)))
+                  for v, bits in values]
         total = sum(weight for _, weight in values)
         left = total
-        probability = 1.0
+        survival = 1.0
         result = 0.0
         for value, weight in sorted(values):
             left -= weight
             following = (max(0, left) / total) ** count
-            result += value * (probability - following)
-            probability = following
+            result += value * (survival - following)
+            survival = following
         return result
 
     group_cache = {}
@@ -246,20 +276,19 @@ def choose_move(state, diagnostics=None, distribution=None, strategy="auto"):
             key = frozenset(flips), combo
             groups.setdefault(key, []).append(card)
         group_cache[pos, edges] = [
-            (cards[0], sum(weights[c] for c in cards), set(cards))
+            (cards[0], sum(1 << c for c in cards))
             for cards in groups.values()]
         return group_cache[pos, edges]
 
     def final_reply(layout, previous, remaining):
         pos = layout.index(None)
         values = []
-        for card, weight, members in final_groups(pos, layout):
-            if previous >= 77 and previous in members:
-                weight -= weights[previous]
-            if weight:
+        seen = required | (1 << previous)
+        for card, members in final_groups(pos, layout):
+            if members & ~seen:
                 final = simulate(layout, pos, card, 0, rules, elements)
-                values.append((score(final, remaining), weight))
-        return aggregate(values, enemy_count - 1)
+                values.append((score(final, remaining), members & ~seen))
+        return aggregate(values, enemy_count - 1, seen)
 
     def evaluate(move, lookahead=False):
         entry, pos = move
@@ -294,8 +323,8 @@ def choose_move(state, diagnostics=None, distribution=None, strategy="auto"):
                 reply = min(outcomes)
             else:
                 reply = min(score(layout, remaining) for layout in enemy_moves)
-            replies.append((reply, weights[hypothetical]))
-        expected = aggregate(replies, enemy_count)
+            replies.append((reply, 1 << hypothetical))
+        expected = aggregate(replies, enemy_count, required)
         return expected if terminal else 0.15 * now + 0.85 * expected
 
     moves = [(entry, i) for entry in hand for i, cell in enumerate(board) if cell is None]

@@ -24,11 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from game_automation import game_automation
 from board_reader import (CARD_NAMES, WindowsMemory, read_game_state,
                           read_rematch_hand, read_revealed_trade_cards, read_stock,
-                          visible_opponent_cards)
+                          visible_opponent_cards, read_deck_cursor)
 from strategy import choose_move, load_distribution, simulate
 from opponents import opponent_names, opponent_key
 from refinement import available_stock, reward_value
-from observations import update_profile
 
 CHALLENGE = "b"
 CONFIRM = "x"
@@ -119,6 +118,37 @@ def text_lines(frame):
 def mixing_offer(text):
     return bool(re.search(r"\b(mix\w*|spread\w*)\b", text) or
                 "unfamiliar to this region" in text or "rules and ours" in text)
+
+
+def deck_page_matches(frame, page_cards):
+    if anchored_cursor(frame, LIST_ANCHORS) is None:
+        return False
+    # Selected cards turn grey. Another distinct card on the same page
+    # can still identify it while the first label is unreadable.
+    for row, card in enumerate(page_cards[:2]):
+        top = 145 + 39 * row
+        label = clean(pytesseract.image_to_string(frame[top:top+35, 200:490], config="--psm 7"))
+        expected = clean(CARD_NAMES[card])
+        if label == expected:
+            return True
+        if label and any(clean(name) == label for name in CARD_NAMES):
+            return False
+        if SequenceMatcher(None, label, expected).ratio() >= 0.85:
+            return True
+        if len(page_cards) == 1:
+            grey = cv2.cvtColor(frame[top:top+35, 200:490], cv2.COLOR_RGB2GRAY)
+            enhanced = cv2.threshold(grey, 105, 255, cv2.THRESH_BINARY_INV)[1]
+            enhanced = cv2.resize(enhanced, None, fx=2, fy=2)
+            label = clean(pytesseract.image_to_string(enhanced, config="--psm 7"))
+            return label == expected
+    return False
+
+
+def displayed_rules(lines):
+    # FFVIII combines active rules on one line, e.g. "Same/Plus".
+    return {part.strip().replace(" ", "_")
+            for _, _, line in lines
+            for part in line.lower().strip("- ").split("/")}
 
 
 def challenge_choice(point, lines):
@@ -283,12 +313,10 @@ def validate_board(state, rematch=False):
 
 
 class TripleTriad(game_automation):
-    def __init__(self, opponent=None, mode="auto"):
+    def __init__(self, opponent=None):
         super().__init__()
         self.opponent = opponent
-        self.mode = mode
         self.override = opponent
-        self.session_profiles = set()
         self.distribution = None
         self.hand_template = None
         self.unrecovered = Counter()
@@ -378,7 +406,6 @@ class TripleTriad(game_automation):
                     self.session_log = directory / f"triple_triad_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{time.time_ns() % 1000000000:09d}.jsonl"
                 self.gained = self.lost = 0
                 self.unrecovered.clear()
-                self.session_profiles.clear()
                 self.session_active = True
                 print("Starting", flush=True)
                 self.execute_script = True
@@ -394,13 +421,6 @@ class TripleTriad(game_automation):
             log, self.session_log = self.session_log, None
             if log:
                 print(f"Debug log saved to {os.path.relpath(log, Path(__file__).resolve().parent.parent)}", flush=True)
-                for opponent in self.session_profiles:
-                    try:
-                        name = opponent_names().get(str(opponent), opponent)
-                        added = update_profile(log, opponent)
-                        print(f"{name} profile updated with {added} hands", flush=True)
-                    except (OSError, ValueError, KeyError) as exc:
-                        print(f"Profile update failed: {exc}", flush=True)
 
     def on_release(self, key):
         if key == self.execution_key:
@@ -510,9 +530,10 @@ class TripleTriad(game_automation):
                 trade = state["trade_rule"]
                 check(trade and trade.lower() in text and not state["rules"]["unknown"],
                       "Trade prompt disagrees with memory")
-                if any(enabled != any(line.strip("- ") == rule.replace("_", " ")
-                                      for _, _, line in lines)
-                       for rule, enabled in state["rules"].items()):
+                shown = displayed_rules(lines)
+                if any(enabled != (rule in shown) for rule, enabled in state["rules"].items()):
+                    if not stable:
+                        self.event("rule_mismatch", expected=state["rules"], lines=lines)
                     continue
 
                 self.tap(CONFIRM, wait=0.18)
@@ -566,12 +587,31 @@ class TripleTriad(game_automation):
         quantities = [item["quantity"] for item in state["inventory"]]
         self.event("deck", cards=[CARD_NAMES[i] for i in wanted])
 
-        def page_ready(index):
+        memory_verified = False
+
+        def deck_row(page):
+            nonlocal memory_verified
             frame = self.screen()
-            if anchored_cursor(frame, LIST_ANCHORS) is None:
-                return False
-            label = pytesseract.image_to_string(frame[145:180, 200:490], config="--psm 7")
-            return SequenceMatcher(None, clean(label), clean(CARD_NAMES[owned[11 * index]])).ratio() >= 0.85
+            row = anchored_cursor(frame, LIST_ANCHORS)
+            if row is None:
+                return None
+            try:
+                position = read_deck_cursor(self.pid, owned)
+            except OSError:
+                position = None
+            if position is not None:
+                if position != (page, row):
+                    return None
+                if not memory_verified:
+                    self.event("deck_memory_verified", page=page, row=row, count=len(owned))
+                    memory_verified = True
+                return row
+            if deck_page_matches(frame, owned[11 * page:11 * page + 11]):
+                return row
+            return None
+
+        def page_ready(index):
+            return deck_row(index) is not None
 
         self.wait_for(lambda: page_ready(0), "deck list")
         current_page = 0
@@ -579,7 +619,7 @@ class TripleTriad(game_automation):
             target_page, row = divmod(index, 11)
             if target_page != current_page:
                 for attempt in range(3):
-                    check(page_ready(current_page), "Deck page changed unexpectedly")
+                    self.wait_for(lambda: page_ready(current_page), "current deck page", 1.5)
                     self.tap(Key.left)
                     if self.poll(lambda: page_ready(target_page), 0.65):
                         current_page = target_page
@@ -588,7 +628,7 @@ class TripleTriad(game_automation):
                 else:
                     raise RuntimeError("Cannot reach deck page")
             for attempt in range(4):
-                current = self.wait_for(lambda: anchored_cursor(self.screen(), LIST_ANCHORS),
+                current = self.wait_for(lambda: deck_row(current_page),
                                         "deck cursor")
                 if current == row:
                     break
@@ -598,7 +638,7 @@ class TripleTriad(game_automation):
                 for key in keys:
                     self.tap(key)
             else:
-                check(anchored_cursor(self.screen(), LIST_ANCHORS) == row, "Target card unavailable")
+                check(deck_row(current_page) == row, "Target card unavailable")
             card = owned[index]
             quantities[card] -= 1
 
@@ -615,8 +655,8 @@ class TripleTriad(game_automation):
                 if attempt:
                     if selected():
                         break
-                    check(page_ready(current_page) and
-                          anchored_cursor(self.screen(), LIST_ANCHORS) == row,
+                    self.wait_for(lambda: page_ready(current_page), "deck page after selection", 1.5)
+                    check(deck_row(current_page) == row,
                           "Deck cursor changed after missed selection")
                     if selected():
                         break
@@ -750,6 +790,7 @@ class TripleTriad(game_automation):
         predicted = [None] * 9
         spare = None
         candidate = None
+        mismatch = None
         last_issue = None
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
@@ -763,6 +804,7 @@ class TripleTriad(game_automation):
             next_turn = count == min(9, played + 1) or played == count == 0
             if not next_turn or (count != 9 and point is None):
                 candidate = None
+                mismatch = None
                 if deadline - time.monotonic() < 40:
                     unknown = self.board_history[-1]["unknown_status"]
                     issue = (f"Unknown board status by square: {unknown}" if unknown else
@@ -788,14 +830,30 @@ class TripleTriad(game_automation):
                 if expected:
                     check(sorted(c["card_id"] for c in state["player_hand"]) == expected,
                           "Selected deck mismatch")
-                check(layout(state) == after_reply(predicted, state), "Flips still changing")
                 hand_size = sum(not c["played"] for c in state["player_hand"])
                 if count < 9:
                     check(hand_size == 5 - count // 2, "Unexpected player turn count")
                 else:
                     check(spare in (0, 1) and (rematch or spare == hand_size),
                           "Final hand count mismatch")
+                expected_board = after_reply(predicted, state)
+                actual = layout(state)
+                if actual != expected_board:
+                    same_cards = all((a is None and b is None) or
+                                     (a and b and a[0] == b[0] and a[2] == b[2])
+                                     for a, b in zip(actual, expected_board))
+                    check(count < 9 and same_cards, "Flips still changing")
+                    key = signature(state), state["player_hand"], point
+                    if mismatch is None or mismatch[0] != key:
+                        mismatch = key, time.monotonic()
+                    check(time.monotonic() - mismatch[1] >= 2, "Flips still changing")
+                    if candidate is None:
+                        self.event("ownership_correction", expected=expected_board, observed=actual)
+                else:
+                    mismatch = None
             except RuntimeError as exc:
+                if str(exc) != "Flips still changing":
+                    mismatch = None
                 candidate = None
                 if str(exc) != last_issue:
                     last_issue = str(exc)
@@ -811,6 +869,7 @@ class TripleTriad(game_automation):
                 time.sleep(0.16 if count == 9 else 0.045)
                 continue
             candidate = None
+            mismatch = None
             if last_issue:
                 self.event("recovered", reason=last_issue)
             last_issue = None
@@ -1080,11 +1139,8 @@ class TripleTriad(game_automation):
             self.opponent = (opponent_key(self.override, names) if self.override else
                              str(params["deck_id"]) if params else None)
             mask = (params["level_mask"] & 127 or 1) if params else None
-            self.distribution = load_distribution(self.opponent, self.mode, mask)
-            self.event("distribution", mode=self.distribution["selected"],
-                       inferred=self.distribution["inferred"], samples=self.distribution["samples"])
-            if self.opponent:
-                self.session_profiles.add(self.opponent)
+            self.distribution = load_distribution(self.opponent, mask=mask)
+            self.event("distribution", mode="game", mask=self.distribution["mask"])
             self.event("rules", rules=state["rules"], trade=state["trade_rule"],
                        opponent=self.opponent, opponent_name=names.get(self.opponent), parameters=params)
             self.stage = "deck"
@@ -1107,13 +1163,11 @@ class TripleTriad(game_automation):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--log", action=argparse.BooleanOptionalAction, default=True,
-                        help="Print detailed diagnostics in the terminal. Both modes save session logs and profiles.")
-    parser.add_argument("--opponent", help="Opponent profile in distributions, e.g. Zell")
-    parser.add_argument("--distribution", choices=("auto", "uniform", "normal", "empirical"),
-                        default="auto", help="Ordinary card model (default: infer from the workbook)")
+                        help="Print detailed diagnostics. Both modes save session logs.")
+    parser.add_argument("--opponent", help="Opponent name or deck ID")
     args = parser.parse_args()
     try:
-        bot = TripleTriad(args.opponent, args.distribution)
+        bot = TripleTriad(args.opponent)
     except (ValueError, KeyError, OSError, TypeError) as exc:
         parser.error(str(exc))
     configure_logging(args.log)

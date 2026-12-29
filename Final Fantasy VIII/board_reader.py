@@ -17,6 +17,7 @@ still need live verification. These fields alone cannot identify a turn.
 Played slots matched the board at +40 even after ownership changes.
 """
 import argparse
+from pathlib import Path
 import ctypes as ct
 from ctypes import wintypes as wt
 import json
@@ -43,21 +44,10 @@ TRADE_NAMES = {1: "One", 2: "Diff", 3: "Direct", 4: "All"}
 ROW_STRIDE = 0x28
 CELL_STRIDE = 8
 BOARD_SIZE = 2 * ROW_STRIDE + 3 * CELL_STRIDE
-CARD_NAMES = ('Geezard', 'Funguar', 'Bite Bug', 'Red Bat', 'Blobra', 'Gayla', 'Gesper', 'Fastitocalon-F',
- 'Blood Soul', 'Caterchipillar', 'Cockatrice', 'Grat', 'Buel', 'Mesmerize', 'Glacial Eye',
- 'Belhelmel', 'Thrustaevis', 'Anacondaur', 'Creeps', 'Grendel', 'Jelleye', 'Grand Mantis',
- 'Forbidden', 'Armadodo', 'Tri-Face', 'Fastitocalon', 'Snow Lion', 'Ochu', 'SAM08G',
- 'Death Claw', 'Cactuar', 'Tonberry', 'Abyss Worm', 'Turtapod', 'Vysage', 'T-Rexaur', 'Bomb',
- 'Blitz', 'Wendigo', 'Torama', 'Imp', 'Blue Dragon', 'Adamantoise', 'Hexadragon', 'Iron Giant',
- 'Behemoth', 'Chimera', 'PuPu', 'Elastoid', 'GIM47N', 'Malboro', 'Ruby Dragon', 'Elnoyle',
- 'Tonberry King', 'Biggs and Wedge', 'Fujin and Raijin', 'Elvoret', 'X-ATM092', 'Granaldo',
- 'Gerogero', 'Iguion', 'Abadon', 'Trauma', 'Oilboyle', 'Shumi Tribe', 'Krysta', 'Propagator',
- 'Jumbo Cactuar', 'Tri-Point', 'Gargantua', 'Mobile Type 8', 'Sphinxara', 'Tiamat', 'BGH251F2',
- 'Red Giant', 'Catoblepas', 'Ultima Weapon', 'Chubby Chocobo', 'Angelo', 'Gilgamesh',
- 'MiniMog', 'Chicobo', 'Quezacotl', 'Shiva', 'Ifrit', 'Siren', 'Sacred', 'Minotaur',
- 'Carbuncle', 'Diablos', 'Leviathan', 'Odin', 'Pandemona', 'Cerberus', 'Alexander', 'Phoenix',
- 'Bahamut', 'Doomtrain', 'Eden', 'Ward', 'Kiros', 'Laguna', 'Selphie', 'Quistis', 'Irvine',
- 'Zell', 'Rinoa', 'Edea', 'Seifer', 'Squall')
+_cards = json.loads(Path(__file__).with_name("cards.json").read_text(encoding="utf8"))
+CARD_NAMES = tuple(card["name"] for card in _cards)
+CARDS = tuple(tuple(card[key] for key in ("north", "east", "south", "west", "element"))
+              for card in _cards)
 ELEMENTS = {0: "None", 1: "Fire", 2: "Ice", 4: "Thunder", 8: "Earth",
             16: "Poison", 32: "Wind", 64: "Water", 128: "Holy"}
 OWNERS = {0: "Red", 1: "Blue"}
@@ -399,6 +389,29 @@ def read_game_state(pid=None):
         state["open_slots"] = list(hand)
         state["opponent_hand"] = visible_opponent_cards(state, hand)
     return state
+
+
+def read_deck_cursor(pid, owned):
+    """Return (page, row) for the original ordered list, including grey cards."""
+    mem = WindowsMemory()
+    module, size = mem.find_module(pid)
+    if size < 0x1897040 + 4:
+        return None
+    with mem.open(pid) as handle:
+        def snapshot():
+            pointer = int.from_bytes(mem.read(handle, module + 0x1897040, 4), "little")
+            if not pointer:
+                return None
+            data = mem.read(handle, pointer + 0xFD8, 0x99)
+            if data[0x98] != len(owned) or data[:len(owned)] != bytes(owned):
+                return None
+            page, row = divmod(data[0x8E], 11)
+            if page != data[0x86] or page * 11 >= len(owned):
+                return None
+            return page, row
+
+        position = snapshot()
+        return position if position is not None and snapshot() == position else None
 
 
 def read_revealed_trade_cards(pid=None):

@@ -6,26 +6,12 @@ from unittest.mock import Mock, patch
 import numpy as np
 import automation as bot
 import board_reader as reader
-from observations import opening_hands
 
 from automation import verified_hand_row
 from strategy import simulate
 
 
 class DiagnosticTests(unittest.TestCase):
-    def test_stop_uses_display_name_but_updates_by_id(self):
-        runner = bot.TripleTriad()
-        runner.session_active = True
-        runner.session_profiles = {"229"}
-        runner.session_log = Path("session.jsonl")
-        runner.event = Mock()
-        with patch.object(bot, "opponent_names", return_value={"229": "General Caraway"}), \
-             patch.object(bot, "update_profile", return_value=2) as update, \
-             patch("builtins.print") as output:
-            runner.report_stop()
-        update.assert_called_once_with(Path("session.jsonl"), "229")
-        output.assert_any_call("General Caraway profile updated with 2 hands", flush=True)
-
     def test_quiet_mode_records_unknown_status_and_last_game_frame(self):
         runner = bot.TripleTriad()
         runner.stage = "match"
@@ -99,7 +85,73 @@ class RewardChoiceTests(unittest.TestCase):
         self.assertEqual(chosen, [10, 8])
 
 
+class DeckPageTests(unittest.TestCase):
+    def test_memory_navigates_single_card_page_without_label_ocr(self):
+        runner = bot.TripleTriad()
+        runner.pid = 1
+        runner.guard = Mock()
+        runner.screen = Mock()
+        owned = list(range(66)) + [108]
+        inventory = [dict(card_id=i, quantity=int(i in owned)) for i in range(110)]
+        state = dict(inventory=inventory, rules=dict(random=False))
+        runner.read = Mock(return_value=state)
+        page = row = 0
+        picked = []
+
+        def tap(key, **kwargs):
+            nonlocal page, row
+            if key == bot.Key.left:
+                page = (page - 1) % 7
+            elif key == bot.Key.up:
+                row = (row - 1) % 11
+            elif key == bot.CONFIRM and len(picked) < 5:
+                card = owned[11 * page + row]
+                picked.append(card)
+                inventory[card]["quantity"] -= 1
+
+        runner.tap = tap
+        with patch.object(bot, "anchored_cursor", side_effect=lambda *_: row), \
+             patch.object(bot, "read_deck_cursor", side_effect=lambda *_: (page, row)), \
+             patch.object(bot, "deck_page_matches", side_effect=AssertionError("unexpected OCR")), \
+             patch.object(bot, "sure_prompt", side_effect=[True, False]):
+            self.assertEqual(runner.deck(state), owned[-5:])
+        self.assertEqual(picked, owned[-5:][::-1])
+
+    def test_single_greyed_seifer(self):
+        frame = np.zeros((720, 960, 3), dtype=np.uint8)
+        cards = [bot.CARD_NAMES.index("Seifer")]
+        with patch.object(bot, "anchored_cursor", return_value=0), \
+             patch.object(bot.pytesseract, "image_to_string", side_effect=["", "Seif er", "", "Odin"]):
+            self.assertTrue(bot.deck_page_matches(frame, cards))
+            self.assertFalse(bot.deck_page_matches(frame, cards))
+
+    def test_greyed_ifrit_on_page_seven(self):
+        frame = np.zeros((720, 960, 3), dtype=np.uint8)
+        cards = [bot.CARD_NAMES.index(name) for name in ("Ifrit", "Sacred", "Diablos")]
+        with patch.object(bot, "anchored_cursor", return_value=0), \
+             patch.object(bot.pytesseract, "image_to_string",
+                          side_effect=["", "sacred", "", "Zell", "Odin"]):
+            self.assertTrue(bot.deck_page_matches(frame, cards))
+            self.assertFalse(bot.deck_page_matches(frame, cards))
+            self.assertFalse(bot.deck_page_matches(frame, cards))
+
+
 class ChallengeTests(unittest.TestCase):
+    def test_combined_same_plus_at_play_prompt(self):
+        lines = [(363, 261, "- open"), (363, 309, "- same/plus"),
+                 (363, 357, "- trade rule: one"), (366, 417, "(om play"), (443, 452, "quit")]
+        runner = bot.TripleTriad()
+        runner.screen = Mock(return_value=object())
+        runner.tap = Mock()
+        runner.menu = Mock(return_value=((423, 414), lines, " ".join(l[2] for l in lines)))
+        state = dict(trade_rule="One", rules=dict(open=True, same=True, plus=True, unknown=False))
+        runner.read = Mock(side_effect=[dict(state, rules=dict(state["rules"], plus=False)), state])
+        with patch.object(bot, "panel_lines", return_value=[]), \
+             patch.object(bot, "anchored_cursor", return_value=0), patch.object(bot.time, "sleep"):
+            self.assertEqual(runner.challenge()[0], state)
+        self.assertEqual(runner.read.call_count, 2)
+        self.assertEqual([call.args[0] for call in runner.tap.call_args_list], [bot.CHALLENGE, bot.CONFIRM])
+
     def test_already_open_reluctant_npc_prompt(self):
         lines = [(54, 92, "i?m not really up for playing cards"),
                  (151, 140, "...| still want to play"), (150, 191, "forget it")]
@@ -178,6 +230,16 @@ class NoticeTests(unittest.TestCase):
 
 
 class PlusRegressionTests(unittest.TestCase):
+    def test_quistis_friendly_plus_does_not_flip_funguar(self):
+        rules = dict(plus=True, same=True, same_wall=False, elemental=False)
+        board = [(1,0,0), (2,1,0), (108,1,0), (10,0,0), None, (105,1,0), None, None, None]
+        quistis = simulate(board, 4, 103, 1, rules, [0]*9)
+        self.assertEqual(quistis[3], (10,1,0))
+        self.assertEqual(quistis[0], (1,0,0))
+        reply = simulate(quistis, 6, 7, 0, rules, [0]*9)
+        self.assertEqual(reply, [(1,0,0), (2,1,0), (108,1,0), (10,0,0), (103,1,0),
+                                 (105,1,0), (7,0,0), None, None])
+
     def test_caraway_odin_same_on_friendly_cards(self):
         board = [(0,0,0), (10,1,0), (108,1,0), (103,1,0), (89,1,0),
                  (1,0,0), (105,1,0), None, (4,0,0)]
@@ -270,12 +332,6 @@ class HandVerificationTests(unittest.TestCase):
             self.exercise_ifrit([])
         with self.assertRaisesRegex(RuntimeError, "Cannot verify hand selection"):
             self.exercise_ifrit(hand, "Odin")
-
-    def test_reclaimed_copy_excluded_from_offered_hand(self):
-        events = [dict(event="rules"), dict(event="complete", lost=["Bomb"], gained=[]),
-                  dict(event="rules"), dict(event="rewards", offered=["Bomb","Bomb","Grat","Imp","Blitz"]),
-                  dict(event="complete", reclaimed=["Bomb"], gained=[], lost=[])]
-        self.assertEqual(list(opening_hands(events)), [dict(Bomb=1, Grat=1, Imp=1, Blitz=1)])
 
     def test_bomb_in_display_row_three(self):
         entry = dict(slot=2, card_id=36)
