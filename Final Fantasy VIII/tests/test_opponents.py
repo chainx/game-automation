@@ -1,7 +1,6 @@
-import json
 import unittest
 
-from opponents import DIRECTORY, opponent_key, opponent_names
+from opponents import opponent_catalogue, opponent_key, opponent_names
 
 
 class OpponentCatalogueTests(unittest.TestCase):
@@ -11,7 +10,8 @@ class OpponentCatalogueTests(unittest.TestCase):
             self.assertEqual(opponent_key(name, names), deck)
 
     def test_field_profiles_cover_recorded_matches(self):
-        profiles = json.loads((DIRECTORY / "opponent_profiles.json").read_text())
+        profiles = {key: entry["configurations"]
+                    for key, entry in opponent_catalogue().items()}
         self.assertFalse(profiles.keys() - opponent_names().keys())
         for deck, strategy, search, mask, chance in (
                 (1, 2, 4, 3, 10), (50, 4, 1, 29, 20), (54, 2, 5, 7, 50),

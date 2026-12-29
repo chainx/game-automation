@@ -1,0 +1,2977 @@
+{
+  "1": {
+    "name": "Queen of Cards",
+    "configurations": [
+      {
+        "field": "bcsta_1",
+        "script": "queen_bal::talk",
+        "level_mask": 3,
+        "strategy": 2,
+        "search": 4,
+        "rare_chance": 10
+      },
+      {
+        "field": "dopub_2",
+        "script": "queen_dol::talk",
+        "level_mask": 15,
+        "strategy": 2,
+        "search": 4,
+        "rare_chance": 80
+      },
+      {
+        "field": "eapod1",
+        "script": "queen::talk",
+        "level_mask": 127,
+        "strategy": 4,
+        "search": 23,
+        "rare_chance": 100
+      },
+      {
+        "field": "ephall1",
+        "script": "queen_est::talk",
+        "level_mask": 63,
+        "strategy": 4,
+        "search": 23,
+        "rare_chance": 40
+      },
+      {
+        "field": "escouse1",
+        "script": "queen_spa::talk",
+        "level_mask": 3,
+        "strategy": 2,
+        "search": 4,
+        "rare_chance": 10
+      },
+      {
+        "field": "escouse2",
+        "script": "queen_spa::talk",
+        "level_mask": 63,
+        "strategy": 4,
+        "search": 23,
+        "rare_chance": 10
+      },
+      {
+        "field": "fhedge2",
+        "script": "queen_fsh::talk",
+        "level_mask": 31,
+        "strategy": 3,
+        "search": 5,
+        "rare_chance": 10
+      },
+      {
+        "field": "gfhtl1a",
+        "script": "queen_cen::talk",
+        "level_mask": 63,
+        "strategy": 4,
+        "search": 22,
+        "rare_chance": 40
+      },
+      {
+        "field": "glhtl1",
+        "script": "queen_gal::talk",
+        "level_mask": 31,
+        "strategy": 3,
+        "search": 5,
+        "rare_chance": 10
+      },
+      {
+        "field": "tmhtl1",
+        "script": "queen_tra::talk",
+        "level_mask": 3,
+        "strategy": 2,
+        "search": 4,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "10": {
+    "name": "Galbadia Garden Classroom 10",
+    "configurations": [
+      {
+        "field": "ggroom2",
+        "script": "gsm0::talk",
+        "level_mask": 3,
+        "strategy": 3,
+        "search": 3,
+        "rare_chance": 70
+      },
+      {
+        "field": "ggroom7",
+        "script": "gsl0::talk",
+        "level_mask": 51,
+        "strategy": 3,
+        "search": 3,
+        "rare_chance": 90
+      },
+      {
+        "field": "ggview1",
+        "script": "g_hei0::talk",
+        "level_mask": 3,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 70
+      }
+    ]
+  },
+  "11": {
+    "name": "Galbadia Garden Classroom 11",
+    "configurations": [
+      {
+        "field": "ggroom2",
+        "script": "gsm1::talk",
+        "level_mask": 7,
+        "strategy": 3,
+        "search": 1,
+        "rare_chance": 80
+      },
+      {
+        "field": "ggroom2",
+        "script": "gsl1::talk",
+        "level_mask": 63,
+        "strategy": 0,
+        "search": 21,
+        "rare_chance": 80
+      },
+      {
+        "field": "ggview1",
+        "script": "g_hei1::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "12": {
+    "name": "Galbadia Garden Gate 12",
+    "configurations": [
+      {
+        "field": "gggate3",
+        "script": "gsl1::talk",
+        "level_mask": 15,
+        "strategy": 4,
+        "search": 0,
+        "rare_chance": 20
+      },
+      {
+        "field": "ggview1",
+        "script": "stuwoman0::talk",
+        "level_mask": 13,
+        "strategy": 5,
+        "search": 21,
+        "rare_chance": 100
+      }
+    ]
+  },
+  "13": {
+    "name": "Galbadia Garden Teacher",
+    "configurations": [
+      {
+        "field": "gggym2",
+        "script": "teacher::talk",
+        "level_mask": 3,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "14": {
+    "name": "Galbadia Garden Gate 14",
+    "configurations": [
+      {
+        "field": "gggate1",
+        "script": "gsm0::talk",
+        "level_mask": 3,
+        "strategy": 4,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "15": {
+    "name": "Galbadia Garden Classroom 15",
+    "configurations": [
+      {
+        "field": "ggroom2",
+        "script": "gsl0::talk",
+        "level_mask": 39,
+        "strategy": 4,
+        "search": 2,
+        "rare_chance": 20
+      },
+      {
+        "field": "ggroom6",
+        "script": "gsl0::talk",
+        "level_mask": 63,
+        "strategy": 4,
+        "search": 20,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "16": {
+    "name": "Galbadia Garden Hall 16",
+    "configurations": [
+      {
+        "field": "ggroad1",
+        "script": "stuboy0::talk",
+        "level_mask": 31,
+        "strategy": 4,
+        "search": 5,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "17": {
+    "name": "Galbadia Garden Classroom 17",
+    "configurations": [
+      {
+        "field": "ggroom3",
+        "script": "stu0::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "18": {
+    "name": "Deling City Station Attendant",
+    "configurations": [
+      {
+        "field": "glform1",
+        "script": "ekiin0::talk",
+        "level_mask": 11,
+        "strategy": 2,
+        "search": 3,
+        "rare_chance": 70
+      }
+    ]
+  },
+  "19": {
+    "name": "Deling City Gate 19",
+    "configurations": [
+      {
+        "field": "glgate1",
+        "script": "woman0::talk",
+        "level_mask": 3,
+        "strategy": 3,
+        "search": 1,
+        "rare_chance": 100
+      }
+    ]
+  },
+  "20": {
+    "name": "Deling City Gate 20",
+    "configurations": [
+      {
+        "field": "glgate3",
+        "script": "oldman0::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 23,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "21": {
+    "name": "Deling City Gate 21",
+    "configurations": [
+      {
+        "field": "glgate3",
+        "script": "oldman1::talk",
+        "level_mask": 7,
+        "strategy": 4,
+        "search": 22,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "22": {
+    "name": "Deling City Mall 22",
+    "configurations": [
+      {
+        "field": "glmall1",
+        "script": "dummy2::talk",
+        "level_mask": 15,
+        "strategy": 2,
+        "search": 3,
+        "rare_chance": 100
+      }
+    ]
+  },
+  "23": {
+    "name": "Deling City Mall 23",
+    "configurations": [
+      {
+        "field": "glmall2",
+        "script": "dummy2::talk",
+        "level_mask": 11,
+        "strategy": 4,
+        "search": 23,
+        "rare_chance": 100
+      },
+      {
+        "field": "glmall2",
+        "script": "dummy2::talk",
+        "level_mask": 127,
+        "strategy": 4,
+        "search": 23,
+        "rare_chance": 100
+      }
+    ]
+  },
+  "24": {
+    "name": "Deling City Mall 24",
+    "configurations": [
+      {
+        "field": "glmall2",
+        "script": "dummy7::talk",
+        "level_mask": 15,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 100
+      }
+    ]
+  },
+  "25": {
+    "name": "Fishermans Horizon fhwisef2 25",
+    "configurations": [
+      {
+        "field": "fhwisef2",
+        "script": "furo::talk",
+        "level_mask": 51,
+        "strategy": 1,
+        "search": 3,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "28": {
+    "name": "Esthar eapod1 28",
+    "configurations": [
+      {
+        "field": "eapod1",
+        "script": "man1::talk",
+        "level_mask": 127,
+        "strategy": 5,
+        "search": 18,
+        "rare_chance": 100
+      },
+      {
+        "field": "ssblock1",
+        "script": "man1::talk",
+        "level_mask": 35,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 20
+      },
+      {
+        "field": "ssmedi1",
+        "script": "man1::talk",
+        "level_mask": 35,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 20
+      },
+      {
+        "field": "ssmedi2",
+        "script": "man1::talk",
+        "level_mask": 35,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "29": {
+    "name": "Esthar escouse2 29",
+    "configurations": [
+      {
+        "field": "escouse2",
+        "script": "woman0::talk",
+        "level_mask": 63,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 80
+      },
+      {
+        "field": "sscont1",
+        "script": "woman0::talk",
+        "level_mask": 63,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "30": {
+    "name": "Balamb Garden bgsido_5 30",
+    "configurations": [
+      {
+        "field": "bgsido_5",
+        "script": "s1::talk",
+        "level_mask": 51,
+        "strategy": 5,
+        "search": 2,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "31": {
+    "name": "Balamb Garden Hall 31",
+    "configurations": [
+      {
+        "field": "bghall_1",
+        "script": "seito6::talk",
+        "level_mask": 3,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 80
+      },
+      {
+        "field": "bghall_2",
+        "script": "cardjosi::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "32": {
+    "name": "Balamb Garden bg2f_2 32",
+    "configurations": [
+      {
+        "field": "bg2f_2",
+        "script": "panpi10::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 90
+      },
+      {
+        "field": "bg2f_22",
+        "script": "walkman::talk",
+        "level_mask": 23,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 90
+      }
+    ]
+  },
+  "33": {
+    "name": "Balamb Garden Gate 33",
+    "configurations": [
+      {
+        "field": "bggate_5",
+        "script": "s1::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "fhdeck3",
+        "script": "s1::talk",
+        "level_mask": 39,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "34": {
+    "name": "Balamb Garden Hall 34",
+    "configurations": [
+      {
+        "field": "bghall_2",
+        "script": "s1::talk",
+        "level_mask": 53,
+        "strategy": 3,
+        "search": 2,
+        "rare_chance": 80
+      },
+      {
+        "field": "bgroad_7",
+        "script": "s5::talk",
+        "level_mask": 13,
+        "strategy": 3,
+        "search": 2,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "35": {
+    "name": "Dr Kadowaki",
+    "configurations": [
+      {
+        "field": "bghoke_1",
+        "script": "kadowaki::talk",
+        "level_mask": 31,
+        "strategy": 1,
+        "search": 4,
+        "rare_chance": 0
+      },
+      {
+        "field": "bghoke_1",
+        "script": "kadowaki::talk",
+        "level_mask": 120,
+        "strategy": 1,
+        "search": 4,
+        "rare_chance": 0
+      },
+      {
+        "field": "bghoke_1",
+        "script": "kadowaki::talk",
+        "level_mask": 15,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 80
+      },
+      {
+        "field": "bghoke_1",
+        "script": "kadowaki::talk",
+        "level_mask": 30,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "36": {
+    "name": "Balamb Garden Gate 36",
+    "configurations": [
+      {
+        "field": "bggate_6",
+        "script": "oyaji::talk",
+        "level_mask": 23,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bggate_6",
+        "script": "oyaji::talk",
+        "level_mask": 27,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "37": {
+    "name": "Balamb Garden bg2f_22 37",
+    "configurations": [
+      {
+        "field": "bg2f_22",
+        "script": "blackman::talk",
+        "level_mask": 25,
+        "strategy": 1,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_7",
+        "script": "s4::talk",
+        "level_mask": 9,
+        "strategy": 1,
+        "search": 1,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "38": {
+    "name": "Trepies",
+    "configurations": [
+      {
+        "field": "bghall_5",
+        "script": "s3::talk",
+        "level_mask": 27,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_5",
+        "script": "s3::talk",
+        "level_mask": 43,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_5",
+        "script": "s3::talk",
+        "level_mask": 27,
+        "strategy": 3,
+        "search": 3,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_5",
+        "script": "kasimasi02::talk",
+        "level_mask": 27,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_5",
+        "script": "kasimasi02::talk",
+        "level_mask": 43,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_5",
+        "script": "kasimasi02::talk",
+        "level_mask": 27,
+        "strategy": 3,
+        "search": 3,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_5",
+        "script": "kasimasi03::talk",
+        "level_mask": 27,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_5",
+        "script": "kasimasi03::talk",
+        "level_mask": 43,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_5",
+        "script": "kasimasi03::talk",
+        "level_mask": 27,
+        "strategy": 3,
+        "search": 3,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_5",
+        "script": "s1::talk",
+        "level_mask": 11,
+        "strategy": 2,
+        "search": 0,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_5",
+        "script": "s1::talk",
+        "level_mask": 11,
+        "strategy": 3,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_5",
+        "script": "s1::talk",
+        "level_mask": 11,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_5",
+        "script": "s2::talk",
+        "level_mask": 11,
+        "strategy": 2,
+        "search": 0,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_5",
+        "script": "s2::talk",
+        "level_mask": 11,
+        "strategy": 3,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_5",
+        "script": "s2::talk",
+        "level_mask": 11,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_5",
+        "script": "s3::talk",
+        "level_mask": 11,
+        "strategy": 2,
+        "search": 0,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_5",
+        "script": "s3::talk",
+        "level_mask": 11,
+        "strategy": 3,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_5",
+        "script": "s3::talk",
+        "level_mask": 11,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "39": {
+    "name": "Balamb Garden Hall 39",
+    "configurations": [
+      {
+        "field": "bghall3a",
+        "script": "zunou::talk",
+        "level_mask": 23,
+        "strategy": 0,
+        "search": 3,
+        "rare_chance": 30
+      },
+      {
+        "field": "bghall_3",
+        "script": "s1::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 3,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "40": {
+    "name": "Zell",
+    "configurations": [
+      {
+        "field": "bghall3a",
+        "script": "zell::talk",
+        "level_mask": 43,
+        "strategy": 2,
+        "search": 2,
+        "rare_chance": 70
+      },
+      {
+        "field": "bghall3a",
+        "script": "zells::talk",
+        "level_mask": 43,
+        "strategy": 2,
+        "search": 2,
+        "rare_chance": 70
+      },
+      {
+        "field": "gpbigin6",
+        "script": "hito01::talk",
+        "level_mask": 31,
+        "strategy": 3,
+        "search": 17,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "41": {
+    "name": "Balamb Garden bg2f_1 41",
+    "configurations": [
+      {
+        "field": "bg2f_1",
+        "script": "panpi2::talk",
+        "level_mask": 53,
+        "strategy": 1,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "gpbigin6",
+        "script": "hito02::talk",
+        "level_mask": 55,
+        "strategy": 1,
+        "search": 19,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "42": {
+    "name": "Field gpbigin6 42",
+    "configurations": [
+      {
+        "field": "gpbigin6",
+        "script": "hito03::talk",
+        "level_mask": 23,
+        "strategy": 5,
+        "search": 19,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "43": {
+    "name": "Balamb Garden Cafeteria 43",
+    "configurations": [
+      {
+        "field": "bgeat_1",
+        "script": "ObahanDummy3::talk",
+        "level_mask": 27,
+        "strategy": 0,
+        "search": 4,
+        "rare_chance": 10
+      },
+      {
+        "field": "bgeat_1",
+        "script": "Son::talk",
+        "level_mask": 39,
+        "strategy": 3,
+        "search": 3,
+        "rare_chance": 15
+      }
+    ]
+  },
+  "45": {
+    "name": "Balamb Garden Cafeteria 45",
+    "configurations": [
+      {
+        "field": "bgeat_2",
+        "script": "Student7::card",
+        "level_mask": 7,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 15
+      }
+    ]
+  },
+  "47": {
+    "name": "Fishermans Horizon fhtown21 47",
+    "configurations": [
+      {
+        "field": "fhtown21",
+        "script": "People_2::talk",
+        "level_mask": 7,
+        "strategy": 3,
+        "search": 4,
+        "rare_chance": 75
+      },
+      {
+        "field": "fhtown22",
+        "script": "People3::talk",
+        "level_mask": 7,
+        "strategy": 3,
+        "search": 4,
+        "rare_chance": 75
+      }
+    ]
+  },
+  "48": {
+    "name": "Esthar esview1 48",
+    "configurations": [
+      {
+        "field": "esview1",
+        "script": "EsterArmy2::talk",
+        "level_mask": 85,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      },
+      {
+        "field": "esview2",
+        "script": "EsterArmy2::talk",
+        "level_mask": 1,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "50": {
+    "name": "Library Entrance",
+    "configurations": [
+      {
+        "field": "bgbook1b",
+        "script": "P040::talk",
+        "level_mask": 29,
+        "strategy": 4,
+        "search": 1,
+        "rare_chance": 20
+      },
+      {
+        "field": "bgbook_1",
+        "script": "P040::talk",
+        "level_mask": 29,
+        "strategy": 4,
+        "search": 1,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "51": {
+    "name": "Balamb Garden Library 51",
+    "configurations": [
+      {
+        "field": "bgbook1b",
+        "script": "P148::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgbook_1",
+        "script": "P148::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgbook_2",
+        "script": "P148::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "52": {
+    "name": "Balamb Garden Library 52",
+    "configurations": [
+      {
+        "field": "bgbook_2",
+        "script": "P050::talk",
+        "level_mask": 14,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 90
+      }
+    ]
+  },
+  "53": {
+    "name": "Balamb Garden Library 53",
+    "configurations": [
+      {
+        "field": "bgbook_3",
+        "script": "P043::talk",
+        "level_mask": 31,
+        "strategy": 0,
+        "search": 18,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "54": {
+    "name": "Balamb Gate and Station",
+    "configurations": [
+      {
+        "field": "bcform_1",
+        "script": "P065::talk",
+        "level_mask": 13,
+        "strategy": 2,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bcgate_1",
+        "script": "P065::talk",
+        "level_mask": 13,
+        "strategy": 2,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bcsta_1",
+        "script": "P065::talk",
+        "level_mask": 7,
+        "strategy": 2,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "55": {
+    "name": "Balamb House 55",
+    "configurations": [
+      {
+        "field": "bcmin2_3",
+        "script": "P094::talk",
+        "level_mask": 29,
+        "strategy": 2,
+        "search": 2,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "57": {
+    "name": "Balamb Station 57",
+    "configurations": [
+      {
+        "field": "bcsta_1",
+        "script": "P129::talk",
+        "level_mask": 3,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "58": {
+    "name": "Balamb Harbour 58",
+    "configurations": [
+      {
+        "field": "bcport1a",
+        "script": "P050::talk",
+        "level_mask": 28,
+        "strategy": 5,
+        "search": 17,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "59": {
+    "name": "Balamb Harbour 59",
+    "configurations": [
+      {
+        "field": "bcport1a",
+        "script": "P067::talk",
+        "level_mask": 31,
+        "strategy": 1,
+        "search": 0,
+        "rare_chance": 10
+      },
+      {
+        "field": "bcport1a",
+        "script": "P067::talk",
+        "level_mask": 31,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      },
+      {
+        "field": "bcport1a",
+        "script": "P067::talk",
+        "level_mask": 31,
+        "strategy": 1,
+        "search": 0,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "60": {
+    "name": "Balamb Harbour 60",
+    "configurations": [
+      {
+        "field": "bcport_2",
+        "script": "P092::talk",
+        "level_mask": 27,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "61": {
+    "name": "Trabia Garden Courtyard 61",
+    "configurations": [
+      {
+        "field": "tgcourt5",
+        "script": "P089::talk",
+        "level_mask": 23,
+        "strategy": 0,
+        "search": 3,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "62": {
+    "name": "Trabia Garden Gate 62",
+    "configurations": [
+      {
+        "field": "tggate1",
+        "script": "P133::talk",
+        "level_mask": 23,
+        "strategy": 3,
+        "search": 19,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "63": {
+    "name": "Trabia Garden Classroom 63",
+    "configurations": [
+      {
+        "field": "tgroom2",
+        "script": "P088::talk",
+        "level_mask": 28,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "64": {
+    "name": "Trabia Garden Garage 64",
+    "configurations": [
+      {
+        "field": "tggara1",
+        "script": "P062::talk",
+        "level_mask": 7,
+        "strategy": 2,
+        "search": 2,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "65": {
+    "name": "Trabia Garden Stage 65",
+    "configurations": [
+      {
+        "field": "tgstage1",
+        "script": "P050::talk",
+        "level_mask": 22,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 70
+      },
+      {
+        "field": "tgstage1",
+        "script": "P050::talk",
+        "level_mask": 22,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 70
+      }
+    ]
+  },
+  "66": {
+    "name": "Trabia Garden Stage 66",
+    "configurations": [
+      {
+        "field": "tgstage1",
+        "script": "P200::talk",
+        "level_mask": 11,
+        "strategy": 0,
+        "search": 18,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "67": {
+    "name": "Trabia Garden tgfront1 67",
+    "configurations": [
+      {
+        "field": "tgfront1",
+        "script": "P062::talk",
+        "level_mask": 23,
+        "strategy": 4,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "68": {
+    "name": "Trabia Garden Courtyard 68",
+    "configurations": [
+      {
+        "field": "tgcourt5",
+        "script": "P204::talk",
+        "level_mask": 10,
+        "strategy": 3,
+        "search": 2,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "69": {
+    "name": "Dollet Pub 69",
+    "configurations": [
+      {
+        "field": "dopub_2",
+        "script": "Man2::talk",
+        "level_mask": 14,
+        "strategy": 2,
+        "search": 3,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "70": {
+    "name": "Dollet doopen1a 70",
+    "configurations": [
+      {
+        "field": "doopen1a",
+        "script": "Jichan::talk",
+        "level_mask": 5,
+        "strategy": 3,
+        "search": 1,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "71": {
+    "name": "Dollet Pub Owner",
+    "configurations": [
+      {
+        "field": "dopub_1",
+        "script": "PubMaster::talk",
+        "level_mask": 2,
+        "strategy": 4,
+        "search": 2,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "72": {
+    "name": "Dollet Boy",
+    "configurations": [
+      {
+        "field": "domin2_1",
+        "script": "Boy1::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 23,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "73": {
+    "name": "Dollet Gate 73",
+    "configurations": [
+      {
+        "field": "dogate1a",
+        "script": "Man1::talk",
+        "level_mask": 4,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "74": {
+    "name": "Dollet Gate 74",
+    "configurations": [
+      {
+        "field": "dogate_2",
+        "script": "Girl::talk",
+        "level_mask": 8,
+        "strategy": 1,
+        "search": 0,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "75": {
+    "name": "Timber Town 75",
+    "configurations": [
+      {
+        "field": "titown51",
+        "script": "Girl1::talk",
+        "level_mask": 1,
+        "strategy": 1,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "76": {
+    "name": "Timber Pub 76",
+    "configurations": [
+      {
+        "field": "tipub1",
+        "script": "Cardtanto::talk",
+        "level_mask": 13,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "77": {
+    "name": "Timber Hotel 77",
+    "configurations": [
+      {
+        "field": "tihtl1",
+        "script": "Girl1::talk",
+        "level_mask": 8,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "78": {
+    "name": "Timber Town 78",
+    "configurations": [
+      {
+        "field": "titown7",
+        "script": "Boy1::talk",
+        "level_mask": 1,
+        "strategy": 3,
+        "search": 0,
+        "rare_chance": 70
+      }
+    ]
+  },
+  "79": {
+    "name": "Timber tiback1 79",
+    "configurations": [
+      {
+        "field": "tiback1",
+        "script": "PubMan::talk",
+        "level_mask": 7,
+        "strategy": 4,
+        "search": 3,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "80": {
+    "name": "Timber Town 80",
+    "configurations": [
+      {
+        "field": "titown4",
+        "script": "Obaasan::talk",
+        "level_mask": 5,
+        "strategy": 5,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "81": {
+    "name": "Timber Town 81",
+    "configurations": [
+      {
+        "field": "titown1",
+        "script": "Girl1::talk",
+        "level_mask": 3,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "82": {
+    "name": "Timber Gate Guard",
+    "configurations": [
+      {
+        "field": "tigate1",
+        "script": "KeibiHei1::talk",
+        "level_mask": 11,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "83": {
+    "name": "Timber Town 83",
+    "configurations": [
+      {
+        "field": "titown52",
+        "script": "Girl1::talk",
+        "level_mask": 14,
+        "strategy": 2,
+        "search": 2,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "84": {
+    "name": "Deling City glclub1 84",
+    "configurations": [
+      {
+        "field": "glclub1",
+        "script": "onee::talk",
+        "level_mask": 1,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "89": {
+    "name": "Field gfview1a 89",
+    "configurations": [
+      {
+        "field": "gfview1a",
+        "script": "eventline1::touchOn",
+        "level_mask": 11,
+        "strategy": 5,
+        "search": 20,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "90": {
+    "name": "Field gfvill24 90",
+    "configurations": [
+      {
+        "field": "gfvill24",
+        "script": "P071::talk",
+        "level_mask": 21,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "91": {
+    "name": "Field gfrich1a 91",
+    "configurations": [
+      {
+        "field": "gfrich1a",
+        "script": "P159::talk",
+        "level_mask": 28,
+        "strategy": 1,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "92": {
+    "name": "Field gflain2a 92",
+    "configurations": [
+      {
+        "field": "gflain2a",
+        "script": "P068::talk",
+        "level_mask": 13,
+        "strategy": 3,
+        "search": 4,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "93": {
+    "name": "Field gfhtl1a 93",
+    "configurations": [
+      {
+        "field": "gfhtl1a",
+        "script": "P099::talk",
+        "level_mask": 11,
+        "strategy": 2,
+        "search": 22,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "94": {
+    "name": "Field gfmin1a 94",
+    "configurations": [
+      {
+        "field": "gfmin1a",
+        "script": "P096::talk",
+        "level_mask": 25,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "95": {
+    "name": "Field gfview1a 95",
+    "configurations": [
+      {
+        "field": "gfview1a",
+        "script": "P040::talk",
+        "level_mask": 23,
+        "strategy": 2,
+        "search": 18,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "97": {
+    "name": "FH Waterfront Fisherman",
+    "configurations": [
+      {
+        "field": "fhwater1",
+        "script": "Turi_jiji::talk",
+        "level_mask": 97,
+        "strategy": 3,
+        "search": 4,
+        "rare_chance": 90
+      }
+    ]
+  },
+  "98": {
+    "name": "Fishermans Horizon fhbrdg1 98",
+    "configurations": [
+      {
+        "field": "fhbrdg1",
+        "script": "Kazu::talk",
+        "level_mask": 57,
+        "strategy": 0,
+        "search": 4,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "99": {
+    "name": "Fishermans Horizon fhmin1 99",
+    "configurations": [
+      {
+        "field": "fhmin1",
+        "script": "Genba::talk",
+        "level_mask": 43,
+        "strategy": 4,
+        "search": 3,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "100": {
+    "name": "FH Fishing Spot Fisherman",
+    "configurations": [
+      {
+        "field": "fhfish1",
+        "script": "Turi_jiji::talk",
+        "level_mask": 63,
+        "strategy": 3,
+        "search": 3,
+        "rare_chance": 30
+      },
+      {
+        "field": "tmmura2",
+        "script": "Turi_jiji::talk",
+        "level_mask": 99,
+        "strategy": 3,
+        "search": 5,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "101": {
+    "name": "Shumi Village tmkobo2 101",
+    "configurations": [
+      {
+        "field": "tmkobo2",
+        "script": "Shou::talk",
+        "level_mask": 28,
+        "strategy": 5,
+        "search": 2,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "102": {
+    "name": "Shumi Village tmkobo1 102",
+    "configurations": [
+      {
+        "field": "tmkobo1",
+        "script": "Shou::talk",
+        "level_mask": 56,
+        "strategy": 4,
+        "search": 4,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "103": {
+    "name": "Shumi Village tmmin1 103",
+    "configurations": [
+      {
+        "field": "tmmin1",
+        "script": "Shou::talk",
+        "level_mask": 99,
+        "strategy": 0,
+        "search": 4,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "104": {
+    "name": "Shumi Village Elder House 104",
+    "configurations": [
+      {
+        "field": "tmelder1",
+        "script": "Tyuu::talk",
+        "level_mask": 234,
+        "strategy": 1,
+        "search": 7,
+        "rare_chance": 50
+      },
+      {
+        "field": "tmsand1",
+        "script": "Shou2::talk",
+        "level_mask": 123,
+        "strategy": 1,
+        "search": 5,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "105": {
+    "name": "Shumi Village Elder House 105",
+    "configurations": [
+      {
+        "field": "tmelder1",
+        "script": "Shou::talk",
+        "level_mask": 107,
+        "strategy": 3,
+        "search": 6,
+        "rare_chance": 90
+      }
+    ]
+  },
+  "107": {
+    "name": "Shumi Village tmgate1 107",
+    "configurations": [
+      {
+        "field": "tmgate1",
+        "script": "Shou2::talk",
+        "level_mask": 51,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "108": {
+    "name": "Shumi Village tmsand1 108",
+    "configurations": [
+      {
+        "field": "tmsand1",
+        "script": "Shou21::talk",
+        "level_mask": 43,
+        "strategy": 4,
+        "search": 2,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "109": {
+    "name": "Shumi Village tmsand1 109",
+    "configurations": [
+      {
+        "field": "tmsand1",
+        "script": "Shou22::talk",
+        "level_mask": 51,
+        "strategy": 5,
+        "search": 2,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "110": {
+    "name": "Esthar ecpway1 110",
+    "configurations": [
+      {
+        "field": "ecpway1",
+        "script": "Taisi::talk",
+        "level_mask": 60,
+        "strategy": 0,
+        "search": 7,
+        "rare_chance": 50
+      },
+      {
+        "field": "epmeet1",
+        "script": "Taisi::talk",
+        "level_mask": 60,
+        "strategy": 0,
+        "search": 7,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "111": {
+    "name": "Esthar ecoway2 111",
+    "configurations": [
+      {
+        "field": "ecoway2",
+        "script": "Jiji::talk",
+        "level_mask": 31,
+        "strategy": 5,
+        "search": 4,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "112": {
+    "name": "Esthar eproad2 112",
+    "configurations": [
+      {
+        "field": "eproad2",
+        "script": "Soldier2::talk",
+        "level_mask": 28,
+        "strategy": 3,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "113": {
+    "name": "Esthar ecopen2 113",
+    "configurations": [
+      {
+        "field": "ecopen2",
+        "script": "Jiji::talk",
+        "level_mask": 31,
+        "strategy": 1,
+        "search": 22,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "114": {
+    "name": "Esthar ecmway1 114",
+    "configurations": [
+      {
+        "field": "ecmway1",
+        "script": "Soldier1::talk",
+        "level_mask": 30,
+        "strategy": 2,
+        "search": 19,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "115": {
+    "name": "Esthar ecmview1 115",
+    "configurations": [
+      {
+        "field": "ecmview1",
+        "script": "Kenkyuin::talk",
+        "level_mask": 56,
+        "strategy": 2,
+        "search": 5,
+        "rare_chance": 50
+      },
+      {
+        "field": "emlabo1",
+        "script": "Kenkyuin::talk",
+        "level_mask": 63,
+        "strategy": 2,
+        "search": 5,
+        "rare_chance": 50
+      },
+      {
+        "field": "emlabo1",
+        "script": "Kenkyuin2::talk",
+        "level_mask": 63,
+        "strategy": 2,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "116": {
+    "name": "Esthar eccway21 116",
+    "configurations": [
+      {
+        "field": "eccway21",
+        "script": "Soldier1::talk",
+        "level_mask": 56,
+        "strategy": 2,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "117": {
+    "name": "Esthar eccway11 117",
+    "configurations": [
+      {
+        "field": "eccway11",
+        "script": "Woman::talk",
+        "level_mask": 127,
+        "strategy": 1,
+        "search": 20,
+        "rare_chance": 50
+      },
+      {
+        "field": "ecenter3",
+        "script": "Taore::talk",
+        "level_mask": 247,
+        "strategy": 4,
+        "search": 20,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "118": {
+    "name": "Esthar Mall 118",
+    "configurations": [
+      {
+        "field": "ecmall1",
+        "script": "Soldier1::talk",
+        "level_mask": 28,
+        "strategy": 4,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "119": {
+    "name": "Esthar ecopen1 119",
+    "configurations": [
+      {
+        "field": "ecopen1",
+        "script": "Soldier1::talk",
+        "level_mask": 31,
+        "strategy": 3,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "120": {
+    "name": "Esthar etsta1 120",
+    "configurations": [
+      {
+        "field": "etsta1",
+        "script": "Roujin::talk",
+        "level_mask": 24,
+        "strategy": 3,
+        "search": 4,
+        "rare_chance": 50
+      },
+      {
+        "field": "etsta2",
+        "script": "Roujin::talk",
+        "level_mask": 120,
+        "strategy": 3,
+        "search": 6,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "121": {
+    "name": "Fishermans Horizon fhparar1 121",
+    "configurations": [
+      {
+        "field": "fhparar1",
+        "script": "bogu::talk",
+        "level_mask": 127,
+        "strategy": 4,
+        "search": 7,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "130": {
+    "name": "CC Jack",
+    "configurations": [
+      {
+        "field": "bghall1b",
+        "script": "s12::talk",
+        "level_mask": 44,
+        "strategy": 5,
+        "search": 4,
+        "rare_chance": 50
+      },
+      {
+        "field": "rgroad21",
+        "script": "jack::talk",
+        "level_mask": 44,
+        "strategy": 3,
+        "search": 4,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "131": {
+    "name": "Balamb Garden Hall 131",
+    "configurations": [
+      {
+        "field": "bghall1b",
+        "script": "seed01::talk",
+        "level_mask": "var_1040",
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall1b",
+        "script": "seed02::talk",
+        "level_mask": "var_1040",
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_1",
+        "script": "seito8::talk",
+        "level_mask": "var_1041",
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bghall_1",
+        "script": "seito10::talk",
+        "level_mask": "var_1041",
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "132": {
+    "name": "Balamb Garden bg2f_2 132",
+    "configurations": [
+      {
+        "field": "bg2f_2",
+        "script": "panpi12::talk",
+        "level_mask": 22,
+        "strategy": 5,
+        "search": 2,
+        "rare_chance": 60
+      },
+      {
+        "field": "bg2f_2",
+        "script": "panpi14::talk",
+        "level_mask": 14,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bg2f_22",
+        "script": "niisan::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 50
+      },
+      {
+        "field": "bg2f_22",
+        "script": "imouto::talk",
+        "level_mask": 30,
+        "strategy": 5,
+        "search": 2,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "133": {
+    "name": "CC Club",
+    "configurations": [
+      {
+        "field": "bghall_5",
+        "script": "seed::talk",
+        "level_mask": 52,
+        "strategy": 2,
+        "search": 4,
+        "rare_chance": 40
+      },
+      {
+        "field": "rgroad31",
+        "script": "club::talk",
+        "level_mask": 52,
+        "strategy": 2,
+        "search": 4,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "134": {
+    "name": "CC Spade",
+    "configurations": [
+      {
+        "field": "bg2f_1",
+        "script": "panpi1::talk",
+        "level_mask": 108,
+        "strategy": 0,
+        "search": 5,
+        "rare_chance": 50
+      },
+      {
+        "field": "rghang2",
+        "script": "spade::talk",
+        "level_mask": 108,
+        "strategy": 0,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "135": {
+    "name": "CC Diamond",
+    "configurations": [
+      {
+        "field": "bghall1b",
+        "script": "daia01::talk",
+        "level_mask": 92,
+        "strategy": 3,
+        "search": 4,
+        "rare_chance": 60
+      },
+      {
+        "field": "bghall1b",
+        "script": "daia02::talk",
+        "level_mask": 92,
+        "strategy": 3,
+        "search": 4,
+        "rare_chance": 60
+      },
+      {
+        "field": "rghang11",
+        "script": "daia01::talk",
+        "level_mask": 92,
+        "strategy": 5,
+        "search": 4,
+        "rare_chance": 60
+      },
+      {
+        "field": "rghang11",
+        "script": "daia02::talk",
+        "level_mask": 92,
+        "strategy": 5,
+        "search": 4,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "136": {
+    "name": "Balamb Garden bg2f_2 136",
+    "configurations": [
+      {
+        "field": "bg2f_2",
+        "script": "panpi11::talk",
+        "level_mask": 13,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 70
+      },
+      {
+        "field": "bg2f_22",
+        "script": "pony::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 70
+      }
+    ]
+  },
+  "138": {
+    "name": "Nida",
+    "configurations": [
+      {
+        "field": "bgroad_4",
+        "script": "sd2::talk",
+        "level_mask": 23,
+        "strategy": 3,
+        "search": 2,
+        "rare_chance": 30
+      },
+      {
+        "field": "bgsido_7",
+        "script": "nida::talk",
+        "level_mask": 51,
+        "strategy": 3,
+        "search": 2,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "139": {
+    "name": "Balamb Garden Hall 139",
+    "configurations": [
+      {
+        "field": "bghall_2",
+        "script": "boy::talk",
+        "level_mask": 11,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgroad_4",
+        "script": "s6::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "150": {
+    "name": "Balamb Garden bgmast_3 150",
+    "configurations": [
+      {
+        "field": "bgmast_3",
+        "script": "Shumi2::talk",
+        "level_mask": 25,
+        "strategy": 1,
+        "search": 23,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "151": {
+    "name": "Trabia Garden Garage 151",
+    "configurations": [
+      {
+        "field": "tggara1",
+        "script": "P209::talk",
+        "level_mask": 11,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "152": {
+    "name": "Trabia Garden Classroom 152",
+    "configurations": [
+      {
+        "field": "tgroom1",
+        "script": "P210::talk",
+        "level_mask": 11,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "153": {
+    "name": "Field gfvill24 153",
+    "configurations": [
+      {
+        "field": "gfvill24",
+        "script": "P085::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "154": {
+    "name": "Balamb Harbour 154",
+    "configurations": [
+      {
+        "field": "bcport1b",
+        "script": "Ghei1::talk",
+        "level_mask": 27,
+        "strategy": 2,
+        "search": 4,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "160": {
+    "name": "Timber House Girl",
+    "configurations": [
+      {
+        "field": "timin1",
+        "script": "Girl2::talk",
+        "level_mask": 3,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "161": {
+    "name": "Timber Town 161",
+    "configurations": [
+      {
+        "field": "titown3",
+        "script": "Boy1::talk",
+        "level_mask": 5,
+        "strategy": 1,
+        "search": 3,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "162": {
+    "name": "Timber Town 162",
+    "configurations": [
+      {
+        "field": "titown2",
+        "script": "Boy1::talk",
+        "level_mask": 11,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "163": {
+    "name": "Timber TV Station Guard",
+    "configurations": [
+      {
+        "field": "titvout1",
+        "script": "KeibiHei1::talk",
+        "level_mask": 6,
+        "strategy": 3,
+        "search": 2,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "164": {
+    "name": "Timber Town 164",
+    "configurations": [
+      {
+        "field": "titown8",
+        "script": "Girl1::talk",
+        "level_mask": 9,
+        "strategy": 4,
+        "search": 0,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "165": {
+    "name": "Dollet Hotel 165",
+    "configurations": [
+      {
+        "field": "dohtl_1",
+        "script": "HottleWoman2::talk",
+        "level_mask": 6,
+        "strategy": 5,
+        "search": 0,
+        "rare_chance": 60
+      },
+      {
+        "field": "dohtl_1",
+        "script": "HottleWoman2::talk",
+        "level_mask": 6,
+        "strategy": 5,
+        "search": 0,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "166": {
+    "name": "Dollet dosea_1 166",
+    "configurations": [
+      {
+        "field": "dosea_1",
+        "script": "Girl1::talk",
+        "level_mask": 3,
+        "strategy": 4,
+        "search": 1,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "167": {
+    "name": "Dollet dotown2a 167",
+    "configurations": [
+      {
+        "field": "dotown2a",
+        "script": "Woman1::talk",
+        "level_mask": 11,
+        "strategy": 3,
+        "search": 2,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "168": {
+    "name": "Dollet dotown3a 168",
+    "configurations": [
+      {
+        "field": "dotown3a",
+        "script": "Girl1::talk",
+        "level_mask": 1,
+        "strategy": 2,
+        "search": 1,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "169": {
+    "name": "Dollet Harbour 169",
+    "configurations": [
+      {
+        "field": "doport_1",
+        "script": "Girl1::talk",
+        "level_mask": 5,
+        "strategy": 0,
+        "search": 2,
+        "rare_chance": 20
+      },
+      {
+        "field": "doport_1",
+        "script": "Boy2::talk",
+        "level_mask": 13,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "180": {
+    "name": "Chocoboy",
+    "configurations": [
+      {
+        "field": "cwwood6",
+        "script": "Chocoboy::talk",
+        "level_mask": 131,
+        "strategy": 3,
+        "search": 0,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "181": {
+    "name": "Esthar ecopen4a 181",
+    "configurations": [
+      {
+        "field": "ecopen4a",
+        "script": "Taore2::talk",
+        "level_mask": 99,
+        "strategy": 0,
+        "search": 3,
+        "rare_chance": 90
+      }
+    ]
+  },
+  "190": {
+    "name": "Esthar eccway31 190",
+    "configurations": [
+      {
+        "field": "eccway31",
+        "script": "Man::talk",
+        "level_mask": 60,
+        "strategy": 0,
+        "search": 7,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "191": {
+    "name": "Esthar ecenter1 191",
+    "configurations": [
+      {
+        "field": "ecenter1",
+        "script": "Soldier1::talk",
+        "level_mask": 60,
+        "strategy": 0,
+        "search": 5,
+        "rare_chance": 50
+      },
+      {
+        "field": "ecopen1a",
+        "script": "Taore2::talk",
+        "level_mask": 126,
+        "strategy": 0,
+        "search": 21,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "192": {
+    "name": "Esthar eciway11 192",
+    "configurations": [
+      {
+        "field": "eciway11",
+        "script": "Jiji::talk",
+        "level_mask": 24,
+        "strategy": 0,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "193": {
+    "name": "Esthar ecopen1a 193",
+    "configurations": [
+      {
+        "field": "ecopen1a",
+        "script": "Taore::talk",
+        "level_mask": 190,
+        "strategy": 1,
+        "search": 21,
+        "rare_chance": 50
+      },
+      {
+        "field": "ecpview1",
+        "script": "Soldier2::talk",
+        "level_mask": 112,
+        "strategy": 0,
+        "search": 23,
+        "rare_chance": 50
+      },
+      {
+        "field": "ecpview1",
+        "script": "Soldier1::talk",
+        "level_mask": 31,
+        "strategy": 0,
+        "search": 21,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "194": {
+    "name": "Esthar ecopen3 194",
+    "configurations": [
+      {
+        "field": "ecopen3",
+        "script": "Baba::talk",
+        "level_mask": 63,
+        "strategy": 4,
+        "search": 7,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "195": {
+    "name": "Esthar eccway12 195",
+    "configurations": [
+      {
+        "field": "eccway12",
+        "script": "Man::talk",
+        "level_mask": 31,
+        "strategy": 0,
+        "search": 6,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "196": {
+    "name": "Esthar eccway41 196",
+    "configurations": [
+      {
+        "field": "eccway41",
+        "script": "Soldier1::talk",
+        "level_mask": 60,
+        "strategy": 3,
+        "search": 6,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "197": {
+    "name": "Esthar ecoway3 197",
+    "configurations": [
+      {
+        "field": "ecoway3",
+        "script": "Kirospeople2::talk",
+        "level_mask": 56,
+        "strategy": 2,
+        "search": 7,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "198": {
+    "name": "Esthar ecopen1 198",
+    "configurations": [
+      {
+        "field": "ecopen1",
+        "script": "Mother::talk",
+        "level_mask": 31,
+        "strategy": 1,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "199": {
+    "name": "Esthar ecoway1 199",
+    "configurations": [
+      {
+        "field": "ecoway1",
+        "script": "Jiji::talk",
+        "level_mask": 127,
+        "strategy": 4,
+        "search": 21,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "201": {
+    "name": "Watts",
+    "configurations": [
+      {
+        "field": "seback1",
+        "script": "Wattu::talk",
+        "level_mask": 25,
+        "strategy": 2,
+        "search": 2,
+        "rare_chance": 50
+      },
+      {
+        "field": "tiagit1",
+        "script": "Wattu::talk",
+        "level_mask": 9,
+        "strategy": 1,
+        "search": 1,
+        "rare_chance": 30
+      }
+    ]
+  },
+  "202": {
+    "name": "Quistis",
+    "configurations": [
+      {
+        "field": "bgryo2_2",
+        "script": "quistiss::toujou",
+        "level_mask": 127,
+        "strategy": 0,
+        "search": 7,
+        "rare_chance": 50
+      },
+      {
+        "field": "bgsido_7",
+        "script": "quistis::talk",
+        "level_mask": 124,
+        "strategy": 0,
+        "search": 7,
+        "rare_chance": 50
+      },
+      {
+        "field": "rgair2",
+        "script": "quistis::talk",
+        "level_mask": 127,
+        "strategy": 4,
+        "search": 7,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "203": {
+    "name": "Running Boy",
+    "configurations": [
+      {
+        "field": "bghall1b",
+        "script": "runchild::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 70
+      },
+      {
+        "field": "bghall1b",
+        "script": "runchild::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 10
+      },
+      {
+        "field": "bghall3a",
+        "script": "kodomo01::talk",
+        "level_mask": 43,
+        "strategy": 2,
+        "search": 3,
+        "rare_chance": 10
+      },
+      {
+        "field": "bghall_1",
+        "script": "seito7::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 20
+      },
+      {
+        "field": "bghall_5",
+        "script": "s4::talk",
+        "level_mask": 7,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 20
+      },
+      {
+        "field": "bghall_5",
+        "script": "s4::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 70
+      },
+      {
+        "field": "bghall_5",
+        "script": "s4::talk",
+        "level_mask": 15,
+        "strategy": 0,
+        "search": 1,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "205": {
+    "name": "Mayor Dobe",
+    "configurations": [
+      {
+        "field": "fhwisef2",
+        "script": "dobe::talk",
+        "level_mask": 59,
+        "strategy": 0,
+        "search": 23,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "208": {
+    "name": "Dollet Pub 208",
+    "configurations": [
+      {
+        "field": "dopub_2",
+        "script": "Man1::talk",
+        "level_mask": 15,
+        "strategy": 2,
+        "search": 3,
+        "rare_chance": 10
+      },
+      {
+        "field": "dopub_3",
+        "script": "Man1::talk",
+        "level_mask": 15,
+        "strategy": 1,
+        "search": 2,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "211": {
+    "name": "Xu",
+    "configurations": [
+      {
+        "field": "bgsido_7",
+        "script": "shu::talk",
+        "level_mask": 116,
+        "strategy": 4,
+        "search": 6,
+        "rare_chance": 30
+      },
+      {
+        "field": "rgexit2",
+        "script": "shu::talk",
+        "level_mask": 116,
+        "strategy": 0,
+        "search": 6,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "213": {
+    "name": "CC Joker",
+    "configurations": [
+      {
+        "field": "bgmon_4",
+        "script": "joker::talk",
+        "level_mask": "var_1024",
+        "strategy": 3,
+        "search": 17,
+        "rare_chance": 10
+      },
+      {
+        "field": "bgmon_4",
+        "script": "joker::talk",
+        "level_mask": "var_1024",
+        "strategy": 3,
+        "search": 18,
+        "rare_chance": 30
+      },
+      {
+        "field": "bgmon_4",
+        "script": "joker::talk",
+        "level_mask": "var_1024",
+        "strategy": 3,
+        "search": 19,
+        "rare_chance": 60
+      },
+      {
+        "field": "rgroad11",
+        "script": "joker::talk",
+        "level_mask": "var_1025",
+        "strategy": 4,
+        "search": 17,
+        "rare_chance": 30
+      },
+      {
+        "field": "rgroad11",
+        "script": "joker::talk",
+        "level_mask": "var_1025",
+        "strategy": 4,
+        "search": 18,
+        "rare_chance": 60
+      },
+      {
+        "field": "rgroad11",
+        "script": "joker::talk",
+        "level_mask": "var_1025",
+        "strategy": 4,
+        "search": 19,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "215": {
+    "name": "Balamb House 215",
+    "configurations": [
+      {
+        "field": "bcmin11a",
+        "script": "P077::talk",
+        "level_mask": 57,
+        "strategy": 3,
+        "search": 19,
+        "rare_chance": 30
+      },
+      {
+        "field": "bcmin1_1",
+        "script": "P077::talk",
+        "level_mask": 57,
+        "strategy": 3,
+        "search": 19,
+        "rare_chance": 30
+      },
+      {
+        "field": "bcsaka_1",
+        "script": "P082::talk",
+        "level_mask": 24,
+        "strategy": 2,
+        "search": 23,
+        "rare_chance": 60
+      }
+    ]
+  },
+  "217": {
+    "name": "Piet",
+    "configurations": [
+      {
+        "field": "eapod1",
+        "script": "piet::talk",
+        "level_mask": 51,
+        "strategy": 4,
+        "search": 4,
+        "rare_chance": 100
+      },
+      {
+        "field": "ssblock1",
+        "script": "man0::talk",
+        "level_mask": 35,
+        "strategy": 4,
+        "search": 0,
+        "rare_chance": 20
+      },
+      {
+        "field": "sscont1",
+        "script": "piet::talk",
+        "level_mask": 35,
+        "strategy": 4,
+        "search": 4,
+        "rare_chance": 20
+      },
+      {
+        "field": "ssmedi1",
+        "script": "man0::talk",
+        "level_mask": 51,
+        "strategy": 4,
+        "search": 4,
+        "rare_chance": 40
+      }
+    ]
+  },
+  "222": {
+    "name": "Dr Odine",
+    "configurations": [
+      {
+        "field": "emlabo1",
+        "script": "Odyne::talk",
+        "level_mask": 60,
+        "strategy": 4,
+        "search": 23,
+        "rare_chance": 50
+      },
+      {
+        "field": "epmeet1",
+        "script": "Odyne::talk",
+        "level_mask": 60,
+        "strategy": 4,
+        "search": 23,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "224": {
+    "name": "Ellone",
+    "configurations": [
+      {
+        "field": "sscont1",
+        "script": "elone::talk",
+        "level_mask": 35,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 20
+      },
+      {
+        "field": "sselone1",
+        "script": "elone::talk",
+        "level_mask": 63,
+        "strategy": 1,
+        "search": 4,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "225": {
+    "name": "Trabia Garden Gate 225",
+    "configurations": [
+      {
+        "field": "tggate1",
+        "script": "P053::talk",
+        "level_mask": 31,
+        "strategy": 0,
+        "search": 3,
+        "rare_chance": 80
+      }
+    ]
+  },
+  "226": {
+    "name": "Balamb Garden Cafeteria 226",
+    "configurations": [
+      {
+        "field": "bgeat_2",
+        "script": "Student6::card",
+        "level_mask": 18,
+        "strategy": 3,
+        "search": 2,
+        "rare_chance": 30
+      },
+      {
+        "field": "bgroom_1",
+        "script": "Student1::talk",
+        "level_mask": 27,
+        "strategy": 0,
+        "search": 4,
+        "rare_chance": 10
+      },
+      {
+        "field": "bgroom_1",
+        "script": "Student2::talk",
+        "level_mask": 21,
+        "strategy": 4,
+        "search": 2,
+        "rare_chance": 20
+      }
+    ]
+  },
+  "228": {
+    "name": "Zell's Mother",
+    "configurations": [
+      {
+        "field": "bcmin21a",
+        "script": "Mam::talk",
+        "level_mask": 27,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 10
+      },
+      {
+        "field": "bcmin23a",
+        "script": "Mam::talk",
+        "level_mask": 27,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 50
+      },
+      {
+        "field": "bcmin2_1",
+        "script": "Mam::talk",
+        "level_mask": 27,
+        "strategy": 0,
+        "search": 0,
+        "rare_chance": 10
+      }
+    ]
+  },
+  "229": {
+    "name": "General Caraway",
+    "configurations": [
+      {
+        "field": "glfurin1",
+        "script": "fury::talk",
+        "level_mask": 15,
+        "strategy": 4,
+        "search": 3,
+        "rare_chance": 60
+      },
+      {
+        "field": "glfurin1",
+        "script": "fury::talk",
+        "level_mask": 1,
+        "strategy": 1,
+        "search": 1,
+        "rare_chance": 0
+      }
+    ]
+  },
+  "230": {
+    "name": "Edea",
+    "configurations": [
+      {
+        "field": "ehback2",
+        "script": "edea::talk",
+        "level_mask": 127,
+        "strategy": 3,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "231": {
+    "name": "Cid",
+    "configurations": [
+      {
+        "field": "bgsido_2",
+        "script": "cid::talk",
+        "level_mask": 21,
+        "strategy": 0,
+        "search": 5,
+        "rare_chance": 20
+      },
+      {
+        "field": "bgsido_2",
+        "script": "cid::talk",
+        "level_mask": 31,
+        "strategy": 0,
+        "search": 19,
+        "rare_chance": 20
+      },
+      {
+        "field": "bgsido_8",
+        "script": "cid::talk",
+        "level_mask": 53,
+        "strategy": 0,
+        "search": 5,
+        "rare_chance": 30
+      },
+      {
+        "field": "ehback2",
+        "script": "cid::talk",
+        "level_mask": 127,
+        "strategy": 3,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  },
+  "232": {
+    "name": "Laguna",
+    "configurations": [
+      {
+        "field": "epwork3",
+        "script": "laguna::talk",
+        "level_mask": 63,
+        "strategy": 4,
+        "search": 5,
+        "rare_chance": 50
+      },
+      {
+        "field": "rgguest4",
+        "script": "laguna::talk",
+        "level_mask": 63,
+        "strategy": 4,
+        "search": 5,
+        "rare_chance": 50
+      }
+    ]
+  }
+}

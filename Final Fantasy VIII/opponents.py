@@ -10,14 +10,20 @@ def slug(name):
     return "_".join(str(name).casefold().split())
 
 
+def opponent_catalogue():
+    path = DIRECTORY / "opponents.json"
+    catalogue = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(catalogue, dict) or any(
+            not re.fullmatch(r"0|[1-9][0-9]*", k)
+            or not isinstance(v, dict) or not isinstance(v.get("name"), str)
+            or not isinstance(v.get("configurations"), list)
+            for k, v in catalogue.items()):
+        raise ValueError("Expected numeric deck IDs with names and configurations")
+    return catalogue
+
+
 def opponent_names():
-    path = DIRECTORY / "opponent.json"
-    names = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
-    if not isinstance(names, dict) or any(
-            not re.fullmatch(r"0|[1-9][0-9]*", k) or not isinstance(v, str)
-            for k, v in names.items()):
-        raise ValueError("Expected a JSON object mapping numeric deck IDs to names")
-    return names
+    return {key: entry["name"] for key, entry in opponent_catalogue().items()}
 
 
 def opponent_key(opponent, names):

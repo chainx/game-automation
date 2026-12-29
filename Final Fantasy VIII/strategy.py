@@ -1,8 +1,7 @@
 """Triple Triad decisions using public information and the player's cards."""
 
 from functools import lru_cache
-import json
-from opponents import DIRECTORY, opponent_key, opponent_names
+from opponents import opponent_catalogue, opponent_key, opponent_names
 from prob_model import expected_worst, game_model, hand_probability
 from board_reader import CARDS
 
@@ -75,8 +74,7 @@ def simulate(board, pos, card, owner, rules, elements):
 def catalogue_mask(opponent):
     names = opponent_names()
     key = opponent_key(opponent, names)
-    profiles = json.loads((DIRECTORY / "opponent_profiles.json").read_text())
-    rows = profiles.get(key, [])
+    rows = opponent_catalogue().get(key, {}).get("configurations", [])
     # A shared deck ID can have multiple NPCs, e.g. Zell and a prison player.
     named = [row for row in rows if row["script"].split("::")[0].casefold()
              == names.get(key, "").casefold()]
