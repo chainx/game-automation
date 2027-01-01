@@ -12,6 +12,17 @@ from strategy import simulate
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_snow_lion_artwork_during_diablos_confirmation(self):
+        red, blue = (180, 110, 125), (110, 125, 180)
+        frame = np.full((720, 960, 3), red, dtype=np.uint8)
+        frame[141:323, 89:232] = blue
+        # Blue artwork dominates the top of slot 3, with red below it.
+        frame[141:266, 569:649] = blue
+        frame[266:323, 365:595] = 90
+        self.assertEqual(bot.selected_rewards(frame, {0}), {0})
+        frame[266:323, 595:712] = blue
+        self.assertEqual(bot.selected_rewards(frame, {0}), {0, 3})
+
     def test_quiet_mode_records_unknown_status_and_last_game_frame(self):
         runner = bot.TripleTriad()
         runner.stage = "match"
@@ -112,118 +123,55 @@ class DeckPageTests(unittest.TestCase):
         runner.tap = tap
         with patch.object(bot, "anchored_cursor", side_effect=lambda *_: row), \
              patch.object(bot, "read_deck_cursor", side_effect=lambda *_: (page, row)), \
-             patch.object(bot, "deck_page_matches", side_effect=AssertionError("unexpected OCR")), \
              patch.object(bot, "sure_prompt", side_effect=[True, False]):
             self.assertEqual(runner.deck(state), owned[-5:])
         self.assertEqual(picked, owned[-5:][::-1])
 
-    def test_single_greyed_seifer(self):
-        frame = np.zeros((720, 960, 3), dtype=np.uint8)
-        cards = [bot.CARD_NAMES.index("Seifer")]
-        with patch.object(bot, "anchored_cursor", return_value=0), \
-             patch.object(bot.pytesseract, "image_to_string", side_effect=["", "Seif er", "", "Odin"]):
-            self.assertTrue(bot.deck_page_matches(frame, cards))
-            self.assertFalse(bot.deck_page_matches(frame, cards))
-
-    def test_greyed_ifrit_on_page_seven(self):
-        frame = np.zeros((720, 960, 3), dtype=np.uint8)
-        cards = [bot.CARD_NAMES.index(name) for name in ("Ifrit", "Sacred", "Diablos")]
-        with patch.object(bot, "anchored_cursor", return_value=0), \
-             patch.object(bot.pytesseract, "image_to_string",
-                          side_effect=["", "sacred", "", "Zell", "Odin"]):
-            self.assertTrue(bot.deck_page_matches(frame, cards))
-            self.assertFalse(bot.deck_page_matches(frame, cards))
-            self.assertFalse(bot.deck_page_matches(frame, cards))
-
-
 class ChallengeTests(unittest.TestCase):
-    def test_combined_same_plus_at_play_prompt(self):
-        lines = [(363, 261, "- open"), (363, 309, "- same/plus"),
-                 (363, 357, "- trade rule: one"), (366, 417, "(om play"), (443, 452, "quit")]
-        runner = bot.TripleTriad()
-        runner.screen = Mock(return_value=object())
-        runner.tap = Mock()
-        runner.menu = Mock(return_value=((423, 414), lines, " ".join(l[2] for l in lines)))
-        state = dict(trade_rule="One", rules=dict(open=True, same=True, plus=True, unknown=False))
-        runner.read = Mock(side_effect=[dict(state, rules=dict(state["rules"], plus=False)), state])
-        with patch.object(bot, "panel_lines", return_value=[]), \
-             patch.object(bot, "anchored_cursor", return_value=0), patch.object(bot.time, "sleep"):
-            self.assertEqual(runner.challenge()[0], state)
-        self.assertEqual(runner.read.call_count, 2)
-        self.assertEqual([call.args[0] for call in runner.tap.call_args_list], [bot.CHALLENGE, bot.CONFIRM])
-
-    def test_already_open_reluctant_npc_prompt(self):
-        lines = [(54, 92, "i?m not really up for playing cards"),
-                 (151, 140, "...| still want to play"), (150, 191, "forget it")]
-        self.assertEqual(bot.challenge_choice((127, 150), lines), 0)
-        self.assertEqual(bot.challenge_choice((127, 191), lines), 1)
-        runner = bot.TripleTriad()
-        frame = np.zeros((720, 960, 3), dtype=np.uint8)
-        runner.screen = Mock(return_value=frame)
-        runner.tap = Mock()
-        runner.read = Mock(return_value=dict(trade_rule="One", rules={"unknown": False}))
-        runner.menu = Mock(side_effect=[((127, 150), lines, "i still want to play cards"), ((127, 150), lines, "i still want to play cards"),
-                                      ((50, 100), [(50, 100, "play")], "trade one play quit")])
-        with patch.object(bot, "panel_lines", return_value=lines), \
-             patch.object(bot, "cursor", return_value=(127, 150)), \
-             patch.object(bot, "anchored_cursor", return_value=0), patch.object(bot.time, "sleep"):
-            runner.challenge()
-        self.assertEqual([c.args[0] for c in runner.tap.call_args_list], [bot.CONFIRM, bot.CONFIRM])
-
-    def test_repeat_challenge_stops_at_opening_panel(self):
-        runner = bot.TripleTriad()
-        field = np.zeros((720, 960, 3), np.uint8)
-        opening = field.copy()
-        opening[10:90, 10:250] = 90
-        runner.screen = Mock(side_effect=[field, field, opening, field])
-        runner.tap = Mock()
-        blank = (None, [], "")
-        yes = ((50, 100), [(50, 100, "anything"), (50, 140, "another option")], "play cards yes no")
-        rules = ((50, 100), [(50, 100, "play")], "trade one play quit")
-        runner.menu = Mock(side_effect=[blank, blank, blank, yes, yes, rules])
-        runner.read = Mock(return_value=dict(trade_rule="One", rules={"unknown": False}))
-        with patch.object(bot, "anchored_cursor", return_value=0), patch.object(bot.time, "sleep"):
-            runner.challenge()
-        self.assertEqual([c.args[0] for c in runner.tap.call_args_list],
-                         [bot.CHALLENGE, bot.CHALLENGE, bot.CONFIRM, bot.CONFIRM])
+    def test_dialogue_bytes_from_live_match(self):
+        self.assertEqual(reader.decode_message(bytes.fromhex(
+            "3f475f7062712f3e025d637102526d00")), [" cards? ", "yes", "no"])
+        self.assertEqual(reader.decode_message(bytes.fromhex(
+            "57636a636172202320615f706238713920776d7320755f6c72")),
+            ["select 2 card s  you want"])
 
     def run_pages(self, pages):
         runner = bot.TripleTriad()
-        runner.screen = Mock(return_value=object())
+        runner.pid = 1
+        runner.screen = Mock(return_value=np.zeros((720, 960, 3), np.uint8))
         runner.tap = Mock()
-        runner.read = Mock(return_value=dict(trade_rule="Diff", rules={"unknown": False}))
-        rules = ((50, 100), [(50, 100, "play")], "trade diff play quit")
-        runner.menu = Mock(side_effect=[p for p in pages for _ in range(2)] + [rules])
-        with patch.object(bot, "panel_lines", return_value=[]), \
+        runner.read = Mock(return_value=dict(trade_rule="One", rules={"unknown": False}))
+        rules = [(5, ["rules", "trade rule: one", "play", "quit"], 0)]
+        with patch.object(bot, "read_dialogues", side_effect=pages + [rules]), \
              patch.object(bot, "anchored_cursor", return_value=0), patch.object(bot.time, "sleep"):
             runner.challenge()
         return [call.args[0] for call in runner.tap.call_args_list]
 
-    def test_two_pages_and_missed_first_confirm(self):
-        intro = (None, [], "general caraway welcome back")
-        invite = ((50, 100), [(50, 100, "anything"), (50, 140, "another option")], "want to play cards yes no")
-        for pages in ([invite], [intro, invite], [intro, intro, invite]):
-            self.assertEqual(self.run_pages(pages), [bot.CHALLENGE] + [bot.CONFIRM] * (len(pages) + 1))
+    def test_already_open_prompt(self):
+        invite = [(0, ["cards?", "yes", "no"], 0)]
+        self.assertEqual(self.run_pages([invite]*3), [bot.CONFIRM, bot.CONFIRM])
 
-    def test_ignore_negative_and_missing_cursor(self):
-        lines = [(50, 100, "yes"), (50, 140, "no")]
-        pages = [(point, lines, "play cards yes no") for point in (None, (50, 140))]
-        self.assertEqual(self.run_pages(pages), [bot.CHALLENGE, bot.Key.up, bot.CONFIRM])
+    def test_two_pages_and_missed_first_confirm(self):
+        intro = [(0, ["welcome back"], None)]
+        invite = [(0, ["cards?", "yes", "no"], 0)]
+        self.assertEqual(self.run_pages([[]] + [intro]*4 + [invite]*2),
+                         [bot.CHALLENGE] + [bot.CONFIRM]*4)
+
+    def test_move_from_negative_choice(self):
+        rows = ["cards?", "yes", "no"]
+        self.assertEqual(self.run_pages([[(0, rows, i)] for i in (1, 1, 1, 0, 0)]),
+                         [bot.Key.up, bot.CONFIRM, bot.CONFIRM])
 
     def test_refuse_rule_mixing(self):
         with self.assertRaisesRegex(RuntimeError, "Rule mixing"):
-            self.run_pages([(None, [], "mix rules and play cards")])
+            self.run_pages([[(0, ["mix rules and play cards", "yes", "no"], 0)]])
 
-    def test_caraway_live_ocr(self):
-        intro = "you seen to reem rules unfamiliar to this region. letâ€™s play a game with balambâ€™s rules and ours."
-        self.assertTrue(bot.mixing_offer(intro))
-        lines = [(69, 144, "some cards together?"), (63, 201, "om yes"), (150, 236, "ne)")]
-        self.assertEqual(bot.challenge_choice((127, 198), lines), 0)
-        self.assertIsNone(bot.challenge_choice((127, 235), lines))
+    def test_combined_same_plus_at_play_prompt(self):
+        self.assertEqual(bot.displayed_rules(["- same/plus"]), {"same", "plus"})
 
 
 class NoticeTests(unittest.TestCase):
-    def test_extra_ocr_punctuation(self):
+    def test_notice_punctuation(self):
         self.assertTrue(bot.reward_notice("Death Claw card) acquired |"))
         self.assertTrue(bot.reward_notice("Ifrit card lost"))
         self.assertIsNone(bot.reward_notice("Select 2 card(s) you want"))
@@ -305,7 +253,7 @@ class HandVerificationTests(unittest.TestCase):
         glove(4, merged=True)
         self.assertIsNone(runner.locate_cursor(frame, bot.HAND_ANCHORS))
 
-    def exercise_ifrit(self, live, label="ici"):
+    def exercise_ifrit(self, live):
         runner = bot.TripleTriad()
         runner.pid = 1
         runner.tap = Mock()
@@ -321,7 +269,6 @@ class HandVerificationTests(unittest.TestCase):
         with patch.object(bot, "choose_move", return_value=(entry, 0)), \
              patch.object(bot, "read_rematch_hand", return_value=live), \
              patch.object(bot, "anchored_cursor", return_value=3), \
-             patch.object(bot.pytesseract, "image_to_string", return_value=label), \
              patch.object(bot.time, "sleep"):
             return runner.play(state, True)
 
@@ -331,7 +278,7 @@ class HandVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Cannot verify hand selection"):
             self.exercise_ifrit([])
         with self.assertRaisesRegex(RuntimeError, "Cannot verify hand selection"):
-            self.exercise_ifrit(hand, "Odin")
+            self.exercise_ifrit([dict(hand[0], card_id=91)])
 
     def test_bomb_in_display_row_three(self):
         entry = dict(slot=2, card_id=36)

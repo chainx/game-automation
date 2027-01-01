@@ -6,7 +6,6 @@ import json
 import logging
 import os
 from ctypes import wintypes
-from difflib import SequenceMatcher
 from pathlib import Path
 import re
 import sys
@@ -17,14 +16,13 @@ import cv2
 import numpy as np
 import dxcam
 from functools import lru_cache
-import pytesseract
 from pynput.keyboard import Key, Listener
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from game_automation import game_automation
 from board_reader import (CARD_NAMES, WindowsMemory, read_game_state,
                           read_rematch_hand, read_revealed_trade_cards, read_stock,
-                          visible_opponent_cards, read_deck_cursor)
+                          visible_opponent_cards, read_deck_cursor, read_dialogues)
 from strategy import choose_move, load_distribution, simulate
 from opponents import opponent_names, opponent_key
 from refinement import available_stock, reward_value
@@ -103,71 +101,16 @@ GRID_ANCHORS = [(316 + 160 * col, 183 + 192 * row)
                 for row in range(3) for col in range(3)]
 
 
-def text_lines(frame):
-    data = pytesseract.image_to_data(frame, config="--psm 11", output_type=pytesseract.Output.DICT)
-    lines = {}
-    for i, word in enumerate(data["text"]):
-        if word.strip():
-            key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
-            x = data["left"][i]
-            y = data["top"][i] + data["height"][i] // 2
-            lines.setdefault(key, (x, y, []))[2].append(word)
-    return [(x, y, " ".join(words).lower()) for x, y, words in lines.values()]
-
-
 def mixing_offer(text):
     return bool(re.search(r"\b(mix\w*|spread\w*)\b", text) or
                 "unfamiliar to this region" in text or "rules and ours" in text)
 
 
-def deck_page_matches(frame, page_cards):
-    if anchored_cursor(frame, LIST_ANCHORS) is None:
-        return False
-    # Selected cards turn grey. Another distinct card on the same page
-    # can still identify it while the first label is unreadable.
-    for row, card in enumerate(page_cards[:2]):
-        top = 145 + 39 * row
-        label = clean(pytesseract.image_to_string(frame[top:top+35, 200:490], config="--psm 7"))
-        expected = clean(CARD_NAMES[card])
-        if label == expected:
-            return True
-        if label and any(clean(name) == label for name in CARD_NAMES):
-            return False
-        if SequenceMatcher(None, label, expected).ratio() >= 0.85:
-            return True
-        if len(page_cards) == 1:
-            grey = cv2.cvtColor(frame[top:top+35, 200:490], cv2.COLOR_RGB2GRAY)
-            enhanced = cv2.threshold(grey, 105, 255, cv2.THRESH_BINARY_INV)[1]
-            enhanced = cv2.resize(enhanced, None, fx=2, fy=2)
-            label = clean(pytesseract.image_to_string(enhanced, config="--psm 7"))
-            return label == expected
-    return False
-
-
 def displayed_rules(lines):
     # FFVIII combines active rules on one line, e.g. "Same/Plus".
     return {part.strip().replace(" ", "_")
-            for _, _, line in lines
+            for line in lines
             for part in line.lower().strip("- ").split("/")}
-
-
-def challenge_choice(point, lines):
-    """Identify the selected row from the glove and aligned choice positions."""
-    if point is None:
-        return None
-    x, y = point
-    rows = sorted({ly for lx, ly, _ in lines
-                   if x - 12 <= lx <= x + 65 or
-                   (x - 80 <= lx <= x + 65 and abs(ly - y) < 18)})
-    selected = [row for row in rows if abs(row - y) < 18]
-    if len(selected) != 1:
-        return None
-    row = selected[0]
-    above = any(28 <= row - other <= 60 for other in rows)
-    below = any(28 <= other - row <= 60 for other in rows)
-    if above == below:
-        return None
-    return 1 if above else 0
 
 
 def dialogue_panels(frame):
@@ -180,13 +123,9 @@ def dialogue_panels(frame):
             yield x, y, w, h
 
 
-def panel_lines(frame):
-    """OCR only the game's grey dialogue panels to avoid background artwork."""
-    lines = []
-    for x, y, w, h in dialogue_panels(frame):
-        crop = frame[y:y+h, x:x+w]
-        lines.extend((x + lx, y + ly, line) for lx, ly, line in text_lines(crop))
-    return lines
+def window_text(pid, index):
+    return next((" ".join(rows) for slot, rows, _ in read_dialogues(pid)
+                 if slot == index), "")
 
 
 def trade_layout(frame):
@@ -213,13 +152,17 @@ def reward_cursor(frame):
 
 
 def selected_rewards(frame, confirmed=None):
-    """Read the red/blue ownership background at the bottom-left of each card."""
+    """Read each card's ownership gradient outside the confirmation dialog."""
     selected = set()
     for slot in range(5):
         # Artwork can cover any single sample (e.g. Vysage's hand).
         # Count pixels matching the ownership gradient across the exposed card.
-        bottom = 266 if confirmed is not None else 323
-        patch = frame[141:bottom, 89 + 160 * slot:232 + 160 * slot].astype(int)
+        left = 89 + 160 * slot
+        patch = frame[141:323, left:left + 143].astype(int)
+        if confirmed is not None:
+            # Keep the lower corners beside the dialog. Snow Lion's blue
+            # artwork can outweigh its red background in the upper rows.
+            patch[266 - 141:, max(0, 365 - left):max(0, 595 - left)] = 0
         red, green, blue = patch.transpose(2, 0, 1)
         # Blue and red backgrounds use the same RGB components, permuted.
         red_pixels = ((red - blue > 25) & (blue - green >= 8) &
@@ -234,10 +177,6 @@ def selected_rewards(frame, confirmed=None):
         elif blue_pixels > red_pixels:
             selected.add(slot)
     return selected
-
-
-def clean(name):
-    return re.sub("[^a-z]", "", name.lower())
 
 
 def verified_hand_row(live, entry, row):
@@ -287,11 +226,9 @@ def after_reply(predicted, state):
                     [c["board_element_id"] for c in cells])
 
 
-def sure_prompt(frame):
-    if anchored_cursor(frame, [(448, 366)]) != 0:
-        return False
-    text = pytesseract.image_to_string(frame[280:445, 375:588], config="--psm 6")
-    return "sure" in text.lower()
+def sure_prompt(pid):
+    return any(choice == 0 and "sure" in " ".join(rows)
+               for _, rows, choice in read_dialogues(pid))
 
 
 def validate_board(state, rematch=False):
@@ -482,20 +419,21 @@ class TripleTriad(game_automation):
         return result
 
     def menu(self):
-        frame = self.screen()
-        lines = panel_lines(frame)
-        point = cursor(frame)
-        self.last_menu = dict(cursor=point, lines=lines)
-        return point, lines, " ".join(line for _, _, line in lines)
+        windows = read_dialogues(self.pid)
+        for slot, rows, choice in windows:
+            text = " ".join(rows)
+            check(not mixing_offer(text), "Rule mixing prompt")
+        if not windows:
+            return None, [], ""
+        slot, rows, choice = next((w for w in windows if w[2] is not None), windows[0])
+        self.last_menu = dict(window=slot, choice=choice, lines=rows)
+        return choice, rows, " ".join(rows)
 
     def challenge(self):
         field = self.screen()
-        initial_panel = panel_lines(field)
-        initial = " ".join(line for _, _, line in initial_panel)
+        choice, _, initial = self.menu()
         check("some cards together" not in initial, "Cannot verify previous rule offer on resume")
-        if ((initial_panel and challenge_choice(cursor(field), initial_panel) is not None) or mixing_offer(initial) or
-                ("trade" in initial and "quit" in initial) or "wanna play" in initial
-                or "challenge me at cards" in initial or "caraway" in initial):
+        if choice is not None or initial.strip():
             field = None
         else:
             self.tap(CHALLENGE)
@@ -508,10 +446,10 @@ class TripleTriad(game_automation):
         while time.monotonic() < deadline:
             time.sleep(0.04)
             point, lines, text = self.menu()
-            current = (text, bool(point))
+            current = (text, point)
             stable = current == previous
             previous = current
-            if text or point:
+            if text or point is not None:
                 dialogue_seen = True
             if not dialogue_seen and retries < 20:
                 frame = self.screen()
@@ -523,8 +461,7 @@ class TripleTriad(game_automation):
                     retries += 1
                 continue
             if "trade" in text and "play" in text and "quit" in text:
-                if not point or not any("play" in line and abs(y - point[1]) < 18
-                                        for _, y, line in lines):
+                if point != 0:
                     continue
                 state = self.read()
                 trade = state["trade_rule"]
@@ -551,18 +488,17 @@ class TripleTriad(game_automation):
                 continue
             # Introductory pages may contain no card-related words at all.
             # Challenge choices have two rows, with acceptance on top.
-            if point:
-                choice = challenge_choice(point, lines)
-                if choice is None or not stable:
+            if point is not None:
+                if not stable:
                     continue
-                if choice == 1:
+                if point == 1:
                     self.event("challenge_cursor", action="select top option")
                     self.tap(Key.up, wait=0.12)
                     previous = None
                     continue
             elif (not stable or len(re.findall(r"[a-z]{2,}", text)) < 2 or
                   any(re.fullmatch(r"\W*(yes|no|ok|play|sure|cancel)\W*", line)
-                      for _, _, line in lines)):
+                      for line in lines)):
                 continue
             if current == last_sent:
                 repeats += 1
@@ -605,8 +541,6 @@ class TripleTriad(game_automation):
                 if not memory_verified:
                     self.event("deck_memory_verified", page=page, row=row, count=len(owned))
                     memory_verified = True
-                return row
-            if deck_page_matches(frame, owned[11 * page:11 * page + 11]):
                 return row
             return None
 
@@ -667,9 +601,9 @@ class TripleTriad(game_automation):
             else:
                 raise RuntimeError("Deck quantity did not change")
 
-        self.wait_for(lambda: sure_prompt(self.screen()), "deck confirmation")
+        self.wait_for(lambda: sure_prompt(self.pid), "deck confirmation")
         self.tap(CONFIRM, wait=MATCH_START_GAP)
-        if sure_prompt(self.screen()):
+        if sure_prompt(self.pid):
             self.event("retry", reason="deck prompt still open")
             self.tap(CONFIRM, wait=MATCH_START_GAP)
         return wanted
@@ -726,7 +660,6 @@ class TripleTriad(game_automation):
                    card=entry["name"], position=pos, seconds=round(time.monotonic() - start, 3))
         remaining = [card["slot"] for card in state["player_hand"] if not card["played"]]
         row = entry["row"] if rematch else 5 - len(remaining) + remaining.index(entry["slot"])
-        expected = clean(entry["name"])
 
         def unchanged():
             current = self.read()
@@ -740,20 +673,13 @@ class TripleTriad(game_automation):
         for attempt in range(4):
             self.move_cursor(HAND_ANCHORS, row, 1)
             frame = self.screen()
-            label = clean(pytesseract.image_to_string(frame[600:655, 265:695], config="--psm 7"))
-            if (self.locate_cursor(frame, HAND_ANCHORS) != row or
-                    not (SequenceMatcher(None, label, expected).ratio() >= 0.7 or expected in label)):
-                self.event("retry", reason="hand OCR", expected=expected, label=label, row=row)
-                live = read_rematch_hand(self.pid)
-                known_other = label != expected and any(clean(name) == label for name in CARD_NAMES)
-                if (known_other or attempt == 0 or self.locate_cursor(frame, HAND_ANCHORS) != row
-                        or not verified_hand_row(live, entry, row)):
-                    row = next((c["row"] for c in live if c["slot"] == entry["slot"]
-                                and c["card_id"] == entry["card_id"]), row)
-                    time.sleep(0.1)
-                    continue
-                self.event("verified", condition="unreadable label, live hand slot and cursor agree",
-                           row=row, card=expected)
+            live = read_rematch_hand(self.pid)
+            if self.locate_cursor(frame, HAND_ANCHORS) != row or not verified_hand_row(live, entry, row):
+                self.event("retry", reason="hand slot or cursor mismatch", live=live, row=row)
+                row = next((c["row"] for c in live if c["slot"] == entry["slot"]
+                            and c["card_id"] == entry["card_id"]), row)
+                time.sleep(0.1)
+                continue
             unchanged()
             self.tap(CONFIRM)
             if self.poll(lambda: anchored_cursor(self.screen(), GRID_ANCHORS), 0.6) is not None:
@@ -955,7 +881,7 @@ class TripleTriad(game_automation):
                 frame = self.screen()
                 if not trade_layout(frame):
                     return None
-                text = pytesseract.image_to_string(frame[63:122, 292:670], config="--psm 7", timeout=2)
+                text = window_text(self.pid, 1)
                 match = re.search(r"select\s*([1-5])\s*card", text, re.I)
                 self.event("reward_prompt", text=text.strip())
                 return int(match[1]) if match else None
@@ -985,12 +911,8 @@ class TripleTriad(game_automation):
                     continue
                 self.record_result(blue, trade, before, after, chosen, amount)
                 return
-            strip = frame[:132, 230:730]
-            text = pytesseract.image_to_string(strip, config="--psm 11").lower()
+            text = window_text(self.pid, 1)
             popup = reward_notice(text)
-            if not popup and trade_layout(frame):
-                text = pytesseract.image_to_string(frame[66:119, 295:670], config="--psm 7").lower()
-                popup = reward_notice(text)
             if popup:
                 notice = popup.group(0).strip()
                 self.event("notice", text=notice)
@@ -999,8 +921,7 @@ class TripleTriad(game_automation):
                 last_notice = notice
                 # Only retry while the exact same notice is still visible.
                 for _ in range(3):
-                    fresh = self.screen()[:132, 230:730]
-                    if cv2.absdiff(strip, fresh).mean() > 2:
+                    if window_text(self.pid, 1) != text:
                         break
                     self.tap(CONFIRM, wait=0.13)
             else:
@@ -1072,13 +993,13 @@ class TripleTriad(game_automation):
             if not trade_layout(frame):
                 time.sleep(0.05)
                 continue
-            if sure_prompt(frame):
+            if sure_prompt(self.pid):
                 check(last_toggle is not None, "Unexpected reward prompt")
                 slot, previous = last_toggle
                 selected = selected_rewards(frame, previous ^ {slot})
                 check(selected == wanted, f"Reward prompt mismatch: {selected} vs {wanted}")
                 self.tap(CONFIRM, wait=0.35)
-                if sure_prompt(self.screen()):
+                if sure_prompt(self.pid):
                     self.event("retry", reason="reward prompt still open")
                     self.tap(CONFIRM)
                 return
@@ -1088,8 +1009,7 @@ class TripleTriad(game_automation):
                     missing_since = time.monotonic()
                 elif time.monotonic() - missing_since > 1.5 and recovery_moves < 3:
                     # Only navigate when the reward instruction is visible.
-                    text = pytesseract.image_to_string(frame[63:122, 292:670],
-                                                       config="--psm 7", timeout=2)
+                    text = window_text(self.pid, 1)
                     if re.search(r"select\s*[1-5]\s*card", text, re.I):
                         self.event("retry", reason="reward cursor missing")
                         self.tap(Key.left)

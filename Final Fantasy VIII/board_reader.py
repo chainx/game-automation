@@ -391,6 +391,74 @@ def read_game_state(pid=None):
     return state
 
 
+def decode_message(data):
+    """English field font. Keep line breaks and skip formatting arguments."""
+    chars = []
+    stream = iter(data)
+    for byte in stream:
+        if byte == 0:
+            break
+        if byte in (1, 2):
+            chars.append("\n")
+        elif 0x45 <= byte <= 0x5e:
+            chars.append(chr(byte - 4))
+        elif 0x5f <= byte <= 0x78:
+            chars.append(chr(byte + 2))
+        elif 0x21 <= byte <= 0x2a:
+            chars.append(chr(byte + 15))
+        elif byte in (3, 4, 5, 6, 9, 14):
+            next(stream, None)
+            chars.append(" ")
+        else:
+            chars.append({0x3a: "-", 0x40: "/", 0x2f: "?", 0x2d: ":"}.get(byte, " "))
+    return "".join(chars).lower().split("\n")
+
+
+def read_dialogues(pid):
+    """Read active FFVIII windows through the game's 4 KiB page table."""
+    mem = WindowsMemory()
+    base, _ = mem.find_module(pid)
+    with mem.open(pid) as handle:
+        def read(address, length):
+            return mem.read(handle, address, length)
+
+        def pointer(rva):
+            return int.from_bytes(read(base + rva, 4), "little")
+
+        address = pointer(0x189627C) + 0x320
+        result = []
+        for index in range(8):
+            offset = address + 60 * index
+            record = read(offset, 60)
+            if record[38] != 1 or record[40] != index or record[52] not in (7, 13):
+                continue
+            pos = int.from_bytes(record[24:28], "little")
+            if not 0 < pos < 0x10000000:
+                continue
+            data = b""
+            while len(data) < 512:
+                page, start = divmod(pos, 4096)
+                physical = pointer(0x188EDD0 + 4 * page)
+                if not physical:
+                    break
+                block = read(physical + start, min(512 - len(data), 4096 - start))
+                data += block
+                if 0 in block:
+                    break
+                pos += len(block)
+            if 0 not in data or record != read(offset, 60):
+                continue
+            rows = decode_message(data)
+            first, last, selected = record[57:60]
+            choice = None
+            if record[52] == 13 and first <= selected <= last < len(rows):
+                choice = selected - first
+            if record[52] == 13 and (choice is None or last != first + 1):
+                continue
+            result.append((index, rows, choice))
+        return result
+
+
 def read_deck_cursor(pid, owned):
     """Return (page, row) for the original ordered list, including grey cards."""
     mem = WindowsMemory()
